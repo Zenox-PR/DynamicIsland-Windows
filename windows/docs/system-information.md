@@ -1,4 +1,29 @@
-# P6 — préparation du module Informations système
+# P6 — module Informations système
+
+## État au 27 décembre 2026 : terminé localement
+
+Page « Système » intégrée : processeur, mémoire, batterie, débits des cartes réseau physiques, chacun désactivable par « Mesures… ». Collecte uniquement quand la page est dépliée et stable ; un worker dormant à une seule demande ; résultats tardifs écartés ; 2 s pour processeur, mémoire et réseau, batterie sur événements d'alimentation.
+
+**Défaut corrigé** : avec la batterie désactivée, chaque résultat relançait aussitôt une collecte (28 à 34 s de CPU sur 30 s). Après correction, banc final `artifacts/system-p6/bench-20261227-152805`, SHA-256 `8166BC8F…C934A`, 24/24 contrôles, 12 processeurs logiques :
+
+| Mode (30 s) | CPU processus (s) | Mémoire de travail (Mio) | Engagement privé (Mio) | GDI / USER |
+|---|---|---|---|---|
+| Page complète | 0,078 | 20,6 | 3,4 | 17 / 23 |
+| Compact après la page | 0 | 19,9 | 3,0 | 17 / 21 |
+| Masquée | 0 | 20,6 | 3,3 | 17 / 21–22 |
+| Processeur seul | 0,063 | 20,5 | 3,4 | 17 / 23 |
+| Mémoire seule | 0,188 | 20,5 | 3,4 | 17 / 23 |
+| Batterie seule | 0 | 20,6 | 3,5 | 17 / 22 |
+| Réseau seul | 0,172 | 20,6 | 3,3 | 17 / 23 |
+| Aucun indicateur | 0 | 20,5 | 3,3 | 17 / 21 |
+
+Ordres de grandeur sur une courte fenêtre et à la résolution du compteur Windows : pas une preuve d'endurance ni une comparaison fine entre indicateurs.
+
+Non certifié : branchement et débranchement réels, VPN, changement de carte, veille.
+
+---
+
+Les sections suivantes sont l'historique de préparation.
 
 État : premier socle implémenté, pas encore de page ni de collecte activée dans l'encoche. L'utilisateur a clarifié : continuer localement, aucun commit sauf demande explicite. Aucun essai manuel P5 supplémentaire n'est présumé.
 

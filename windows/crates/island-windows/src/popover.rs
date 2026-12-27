@@ -473,10 +473,6 @@ mod tests {
             app.popup_event(KEY, h, VK_ESCAPE as isize).unwrap();
             assert!(app.popover.is_none());
             assert_eq!(IsWindow(h), 0);
-            app.popover = Some(make(&app.media_view.snapshot));
-            app.set_concentration(true).unwrap();
-            assert!(app.popover.is_none());
-            assert!(app.concentrating());
             drop(app);
             DestroyWindow(owner);
         }

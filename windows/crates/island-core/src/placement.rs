@@ -118,7 +118,6 @@ mod tests {
         let mut v = crate::visibility::Visibility {
             manual: true,
             fullscreen: true,
-            ..Default::default()
         };
         v.fullscreen = false;
         assert!(v.hidden());

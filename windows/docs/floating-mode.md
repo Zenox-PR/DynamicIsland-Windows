@@ -11,9 +11,9 @@ Travaux autorisés le 3 novembre 2026. Sauvegarde Git locale préalable : `0ac7f
 - Flottant uniquement, sans HWND technique ni inscription AppBar. `--integrated` est désormais ignoré et consigné seulement si le journal de diagnostic est activé. `--floating` reste compatible. L'ancienne implémentation et son banc sont conservés dans Git, retirés des sources courantes.
 - Design Noir satiné inchangé : 172 × 32 DIP replié, 384 × 168 déplié. Animations et traitement réentrant d'Échap conservés.
 - Clic normal : ouvrir/replier. Ctrl + bouton gauche maintenu et glissé : déplacement 2D. Un seuil natif adapté au DPI évite le démarrage sur une petite variation de position. Un geste Ctrl sans déplacement ne déclenche pas d'ouverture.
-- Menu contextuel de l'encoche ou de l'icône : « Déplacer l'encoche — puis glisser à la souris ». Cette commande affiche le compact et arme le prochain glissement sur l'encoche, sans Ctrl. Le curseur indique le déplacement. Échap ou perte d'activation annule l'armement.
+- Menu contextuel de l'encoche ou de l'icône : « Position » › « Déplacer à la souris ». Cette commande affiche le compact et arme le prochain glissement sur l'encoche, sans Ctrl. Le curseur indique le déplacement. Échap ou perte d'activation annule l'armement.
 - Pendant le glissement : capture limitée au geste, activation explicite requise. Refus du focus : aucun contournement, aucun hook clavier. Échap, perte de capture ou annulation rétablit la position précédente. Le relâchement valide sans clic parasite.
-- « Masquer temporairement », « Afficher l'encoche », « Recentrer et afficher », « Quitter ». Le clic gauche sur l'icône système affiche le compact ; « Ouvrir / Replier (clavier) » conserve l'ouverture avec focus explicite.
+- « Masquer temporairement » ou « Afficher l'encoche », « Position » › « Recentrer en haut de l'écran », « Quitter ». Le clic gauche sur l'icône système affiche le compact ; « Ouvrir l'encoche » / « Replier l'encoche » conserve l'ouverture avec focus explicite.
 - Le masquage manuel est indépendant du plein écran. Un aller-retour plein écran ne l'annule pas. La restauration respecte le plein écran détecté et ne s'impose pas au-dessus d'un jeu. Le masquage temporaire n'est pas mémorisé au prochain lancement.
 - Une seule instance, pas de service, réseau applicatif, autostart ou changement de configuration Windows.
 
@@ -97,9 +97,9 @@ Protocole manuel de la livraison initiale (les essais annoncés ensuite par l’
 
 1. Maximiser votre navigateur : plus de bande réservée ; les onglets reviennent en haut. Déplacer l'encoche si sa forme recouvre l'un d'eux.
 2. Cliquer pour ouvrir, Échap immédiatement puis après animation ; tester Alt+Tab et le clic extérieur.
-3. Ctrl + glisser, puis le menu « Déplacer l'encoche » suivi d'un glissement sans Ctrl. Vérifier qu'un clic ordinaire ne déplace pas l'encoche.
+3. Ctrl + glisser, puis le menu « Déplacer à la souris » suivi d'un glissement sans Ctrl. Vérifier qu'un clic ordinaire ne déplace pas l'encoche.
 4. Annuler un déplacement avec Échap ; vérifier la position initiale et l'absence d'ouverture parasite au relâchement.
-5. Quitter/reprendre : position mémorisée. Masquer, restaurer par l'icône, puis « Recentrer et afficher ».
+5. Quitter/reprendre : position mémorisée. Masquer, restaurer par l'icône, puis « Recentrer en haut de l'écran ».
 6. Si souhaité, configurer un raccourci puis relancer et tester sa combinaison physique. Il doit rester possible de restaurer depuis le tray si elle est indisponible.
 7. F11 dans le navigateur ou le banc : masquage puis retour. Vérifier qu'un masquage manuel persiste après cet aller-retour.
 8. Multi-écrans/DPI physiques seulement si le matériel le permet. Pas de changement durable de configuration ni redémarrage forcé d'Explorer.

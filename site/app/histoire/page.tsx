@@ -1,2 +1,42 @@
-const history=[['03 NOV. 2026','af15520','Du prototype au Noir satiné','Une première sauvegarde prépare la refonte visuelle. Le projet cherche une présence minimale, avec un comportement clavier explicite.'],['03 NOV. 2026','d2bf438 → 0ac7f9a','Trouver sa place, sans la réserver','L’expérimentation AppBar laisse place à une encoche flottante. La surface ne réserve plus de bande dans le bureau Windows.'],['04 NOV. 2026','114a8f3','Un socle flottant stabilisé','Déplacement Ctrl + glisser, position mémorisée, masquage, restauration et gestion du focus. Sept essais manuels historiques validés.'],['04 NOV. 2026','f759778','La concentration, en une ligne','96 × 4 DIP et des clics traversants. Six essais physiques validés, dont le passage des clics vers Opera.'],['10 NOV. 2026','dec6186','Le langage Noir satiné','Rendu et sélecteur multimédia affinés. Géométrie partagée entre dessin et interactions, sans animation permanente.'],['10 NOV. 2026','e7eee43','Des commandes adressées à la bonne session','Le moteur GSMTC invalide les métadonnées et commandes périmées. Accord global de poursuite ; la compatibilité de chaque fournisseur reste distincte.'],['11 NOV. 2026','7432872','Un espace modulaire','Accueil, pages et activation des modules partagent la fenêtre existante. La navigation est validée manuellement.'],['11 NOV. 2026','2fdce4e','Prendre le temps','Minuteurs et cycles Pomodoro, échéances monotones, pause et reprise. Validation globale P4 ; le brut de banc 32/33 reste documenté.']];
-export default function Page(){return <main id="main" className="document-page"><div className="page-heading"><div className="eyebrow">LE PROJET / JOURNAL DE CONSTRUCTION</div><h1>Une idée simple.<br/><span>Un travail de précision.</span></h1><p>Étapes tirées de l’historique Git local et des rapports du projet.<br/>Les dates sont celles des commits, pas celles de tous les essais.</p></div><div className="timeline">{history.map(([date,hash,title,text])=><article key={hash}><div><time>{date}</time><code>{hash}</code></div><section><h2>{title}</h2><p>{text}</p></section></article>)}</div><section className="current-work"><div className="eyebrow">DANS L’ATELIER / NON COMMITÉ</div><h2>La suite se construit ici.</h2><article><span className="status-tag">Implémenté · validation physique attendue</span><h3>Raccourcis & espace développeur</h3><p>Catalogue, favoris, ordre et éditeur natif. Le banc P5 rapporte 13/13 contrôles réussis. Le lancement réel des applications choisies par l’utilisateur reste à valider physiquement.</p></article><article><span className="status-tag">Socle technique uniquement</span><h3>Informations système</h3><p>Calculs CPU/RAM/batterie et sondes ponctuelles présents. Aucune page ni collecte active dans l’encoche. Le débit réseau, les intégrations et les fonctions avancées ne sont pas présentés comme disponibles.</p></article></section><aside className="honesty"><h3>Des chiffres, avec leur contexte.</h3><p>Sur la campagne P5 de 60 secondes : 31,26 Mio de mémoire de travail moyenne en compact et 32,02 Mio déplié. Ce ne sont ni l’engagement privé, ni une mesure d’endurance, ni des résultats du binaire P6 ou du site. Aucun résultat GPU fiable n’est annoncé.</p></aside></main>;}
+const COMMITS = [
+  ['3 nov. 2026', 'af15520', 'Un premier prototype', 'La présence minimale se dessine, avec un comportement clavier explicite.'],
+  ['3 nov. 2026', '0ac7f9a', 'Ne plus réserver de place', 'L’essai en barre d’application laisse place à une encoche flottante.'],
+  ['4 nov. 2026', '114a8f3', 'Un socle flottant stable', 'Déplacement, position mémorisée, masquage et gestion du focus. Sept essais à la main validés.'],
+  ['4 nov. 2026', 'f759778', 'Le mode concentration', 'Une ligne de 96 × 4 qui laissait passer les clics. Retiré en décembre, remplacé par mieux.'],
+  ['10 nov. 2026', 'e7eee43', 'La bonne session, toujours', 'Les informations et commandes périmées d’un lecteur sont écartées.'],
+  ['11 nov. 2026', '7432872', 'Des modules', 'Accueil, pages et activation dans la même fenêtre.'],
+  ['11 nov. 2026', '2fdce4e', 'Prendre le temps', 'Minuteurs et cycles Pomodoro, avec pause et reprise.'],
+];
+const RECENT = [
+  ['Six pages et une barre d’onglets', 'Raccourcis, système, presse-papiers et fichiers rejoignent la musique et les minuteurs. La molette passe de l’une à l’autre.'],
+  ['Les clics traversants', 'L’encoche repliée ne gêne plus les onglets du navigateur.'],
+  ['Windows Hello', 'Les textes copiés et les fichiers restent masqués tant que Windows n’a pas validé.'],
+  ['La musique en grand', 'Pochette en plein écran après une minute d’absence, et en option sur l’écran verrouillé.'],
+  ['Réglages et menus', 'Une fenêtre de réglages à la manière d’un Mac, et des menus sombres.'],
+  ['Une version à installer', 'Un installateur sans droits administrateur et un ZIP, à télécharger depuis l’accueil.'],
+];
+
+export default function Page() {
+  return (
+    <main id="main" className="wrap narrow">
+      <div className="page-heading">
+        <h1>Journal.</h1>
+        <p className="lead">Ce qui a été fait, et ce qui reste à vérifier.</p>
+      </div>
+      <h2>Décembre 2026</h2>
+      <p className="lead left">Publié en une fois, le 27 décembre.</p>
+      <div className="topics">
+        {RECENT.map(([title, text]) => <article key={title}><h3>{title}</h3><p>{text}</p></article>)}
+      </div>
+      <h2 className="section">Novembre 2026</h2>
+      <ol className="timeline">
+        {COMMITS.map(([date, hash, title, text]) =>
+          <li key={hash}><div><time>{date}</time><code>{hash}</code></div><div><h3>{title}</h3><p>{text}</p></div></li>)}
+      </ol>
+      <aside className="note">
+        <h3>Encore à essayer à la main.</h3>
+        <p>Le ressenti du délai d’ouverture, le glisser-déposer d’un fichier, le presse-papiers réel, l’écran verrouillé, le pavé tactile et les applications lancées en administrateur.</p>
+      </aside>
+    </main>
+  );
+}

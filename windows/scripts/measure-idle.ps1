@@ -2,7 +2,7 @@ param(
     [Parameter(Mandatory = $true)][int]$PrototypeId,
     [ValidateRange(1, 3600)][int]$DurationSeconds = 300,
     [ValidateRange(0, 120)][int]$WarmupSeconds = 60,
-    [ValidateSet('any','compact','expanded','hidden','concentration')][string]$ExpectedState = 'any',
+    [ValidateSet('any','compact','expanded','hidden')][string]$ExpectedState = 'any',
     [ValidateSet('any','floating','integrated')][string]$ExpectedMode = 'any'
 )
 $ErrorActionPreference = 'Stop'
@@ -77,8 +77,8 @@ function Get-WindowSample {
     $matches = $true
     if ($ExpectedState -eq 'hidden') { $matches = $window[0] -eq 0 }
     elseif ($ExpectedState -ne 'any') {
-        $dipWidth = switch($ExpectedState){'compact'{172};'concentration'{96};default{384}}
-        $dipHeight = switch($ExpectedState){'compact'{32};'concentration'{4};default{168}}
+        $dipWidth = switch($ExpectedState){'compact'{172};default{384}}
+        $dipHeight = switch($ExpectedState){'compact'{32};default{168}}
         $matches = $window[0] -eq 1 -and $window[1] -eq [math]::Round($dipWidth*$window[3]/96.0) -and $window[2] -eq [math]::Round($dipHeight*$window[3]/96.0)
     }
     if($ExpectedMode -eq 'integrated'){$matches=$matches -and $window[4] -eq 1 -and $window[5] -eq [math]::Round(48*$window[3]/96.0) -and $window[6] -ge $window[7]}

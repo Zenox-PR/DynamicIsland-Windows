@@ -1,0 +1,48 @@
+﻿Dynamic Island pour Windows
+===========================
+
+Une petite « île » en haut de l’écran : musique en cours, minuteurs, raccourcis,
+état du PC, historique du presse-papiers et fichiers gardés sous la main.
+
+Il faut
+-------
+Windows 11, 64 bits. Rien d’autre à installer.
+
+Premier lancement
+-----------------
+Ces programmes ne sont pas signés par un certificat payant. Windows peut donc
+afficher « Windows a protégé votre ordinateur » : cliquer sur « Informations
+complémentaires », puis sur « Exécuter quand même ».
+
+Si le « Contrôle intelligent des applications » de Windows est activé, il bloque
+les programmes non signés et ne propose pas d’exception pour une seule
+application. Dans ce cas, Dynamic Island ne peut pas être lancée sur ce PC sans
+désactiver ce contrôle, ce qui réduit la protection : à vous de juger.
+
+Ne l’installez que si vous l’avez téléchargée depuis la page officielle du projet.
+
+Utilisation
+-----------
+• L’ouvrir : poser la souris dessus sans bouger, environ une seconde.
+• Fermée, elle laisse passer les clics vers la fenêtre située derrière.
+• Menu, réglages et Quitter : clic droit sur son icône près de l’horloge
+  (elle peut être rangée derrière la flèche ^).
+• La lancer avec Windows : Réglages › Général (désactivé au départ).
+
+Vos données
+-----------
+Tout reste sur votre PC, dans %LOCALAPPDATA%\DynamicIsland. Le programme
+n’envoie rien sur Internet. L’historique du presse-papiers est désactivé tant que
+vous ne l’activez pas.
+
+Désinstaller
+------------
+Version installée : Paramètres Windows › Applications › Applications installées.
+Version ZIP : décocher « Lancer avec Windows », quitter, puis supprimer le
+dossier.
+
+Licence
+-------
+PolyForm Noncommercial 1.0.0 : usage non commercial. Voir LICENSE.txt et
+NOTICE.txt. « Dynamic Island » est une marque d’Apple ; ce projet indépendant n’est
+ni affilié à Apple ni approuvé par Apple.

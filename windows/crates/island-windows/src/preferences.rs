@@ -16,11 +16,34 @@ pub struct Settings {
     pub timer: island_core::timer::Config,
     pub timer_mode: island_core::timer::Mode,
     pub modules: island_core::modules::Modules,
+    pub indicators: island_core::system::Indicators,
+    pub appearance: island_core::appearance::Appearance,
     pub monitor: String,
     pub position: Placement,
     pub shortcut: String,
-    pub concentration_shortcut: String,
 }
+const SYSTEM_KEYS: [&str; 5] = [
+    "system_enabled",
+    "system_cpu",
+    "system_memory",
+    "system_battery",
+    "system_network",
+];
+/// Added by version 7; each one may be absent and then keeps its default.
+const V7_KEYS: [&str; 12] = [
+    "clipboard_enabled",
+    "files_enabled",
+    "alerts",
+    "hover_open",
+    "click_through",
+    "compact_info",
+    "ambient_screen",
+    "lock_screen",
+    "protect_private",
+    "zoom",
+    "accent",
+    "animation",
+];
 pub fn hotkey(text: &str) -> Result<Option<(u32, u32)>, &'static str> {
     if text.is_empty() || text == "none" {
         return Ok(None);
@@ -64,7 +87,7 @@ impl Settings {
                 return Err(invalid());
             }
             match key {
-                "version" if matches!(value, "1" | "2" | "3" | "4" | "5") => {
+                "version" if matches!(value, "1" | "2" | "3" | "4" | "5" | "6" | "7") => {
                     version = value.parse().unwrap()
                 }
                 "timer_enabled" => {
@@ -72,6 +95,59 @@ impl Settings {
                 }
                 "launcher_enabled" => {
                     result.modules.launcher_enabled = value.parse().map_err(|_| invalid())?
+                }
+                "system_enabled" => {
+                    result.modules.system_enabled = value.parse().map_err(|_| invalid())?
+                }
+                "system_cpu" => result.indicators.0.cpu = value.parse().map_err(|_| invalid())?,
+                "system_memory" => {
+                    result.indicators.0.memory = value.parse().map_err(|_| invalid())?
+                }
+                "system_battery" => {
+                    result.indicators.0.battery = value.parse().map_err(|_| invalid())?
+                }
+                "system_network" => {
+                    result.indicators.0.network = value.parse().map_err(|_| invalid())?
+                }
+                "clipboard_enabled" => {
+                    result.modules.clipboard_enabled = value.parse().map_err(|_| invalid())?
+                }
+                "files_enabled" => {
+                    result.modules.files_enabled = value.parse().map_err(|_| invalid())?
+                }
+                "alerts" => result.appearance.alerts = value.parse().map_err(|_| invalid())?,
+                "hover_open" => {
+                    result.appearance.hover_open = value.parse().map_err(|_| invalid())?
+                }
+                "click_through" => {
+                    result.appearance.click_through = value.parse().map_err(|_| invalid())?
+                }
+                "ambient_screen" => {
+                    result.appearance.ambient = value.parse().map_err(|_| invalid())?
+                }
+                "lock_screen" => {
+                    result.appearance.lock_cover = value.parse().map_err(|_| invalid())?
+                }
+                "protect_private" => {
+                    result.appearance.protect = value.parse().map_err(|_| invalid())?
+                }
+                "compact_info" => {
+                    result.appearance.compact_info = value.parse().map_err(|_| invalid())?
+                }
+                "zoom" => {
+                    result.appearance.zoom = value
+                        .parse()
+                        .ok()
+                        .filter(|z| island_core::appearance::ZOOMS.contains(z))
+                        .ok_or_else(invalid)?
+                }
+                "accent" => {
+                    result.appearance.accent =
+                        island_core::appearance::Accent::parse(value).ok_or_else(invalid)?
+                }
+                "animation" => {
+                    result.appearance.motion =
+                        island_core::appearance::Motion::parse(value).ok_or_else(invalid)?
                 }
                 "timer_minutes" => result.timer.minutes = value.parse().map_err(|_| invalid())?,
                 "work_minutes" => result.timer.work = value.parse().map_err(|_| invalid())?,
@@ -99,6 +175,9 @@ impl Settings {
                         "media" => island_core::modules::Page::Media,
                         "timer" => island_core::modules::Page::Timer,
                         "launcher" => island_core::modules::Page::Launcher,
+                        "system" => island_core::modules::Page::System,
+                        "clipboard" => island_core::modules::Page::Clipboard,
+                        "files" => island_core::modules::Page::Files,
                         _ => return Err(invalid()),
                     }
                 }
@@ -114,13 +193,8 @@ impl Settings {
                         value.into()
                     }
                 }
-                "concentration_hotkey" => {
-                    result.concentration_shortcut = if value == "none" {
-                        String::new()
-                    } else {
-                        value.into()
-                    };
-                }
+                // The removed concentration mode: still read so that older files load.
+                "concentration_hotkey" => {}
                 _ => return Err(invalid()),
             }
         }
@@ -133,9 +207,16 @@ impl Settings {
                     && seen.contains("media_enabled")
                     && seen.contains("active_page")
             }
-            4 | 5 => {
-                seen.len() == if version == 5 { 15 } else { 14 }
-                    && (version != 5 || seen.contains("launcher_enabled"))
+            4..=7 => {
+                seen.len()
+                    == match version {
+                        4 => 14,
+                        5 => 15,
+                        6 => 20,
+                        _ => 20 + V7_KEYS.into_iter().filter(|k| seen.contains(k)).count(),
+                    }
+                    && (version < 5 || seen.contains("launcher_enabled"))
+                    && (version < 6 || SYSTEM_KEYS.into_iter().all(|key| seen.contains(key)))
                     && [
                         "concentration_hotkey",
                         "media_enabled",
@@ -159,7 +240,6 @@ impl Settings {
             || !result.timer.valid()
             || !result.position.valid()
             || hotkey(&result.shortcut).is_err()
-            || hotkey(&result.concentration_shortcut).is_err()
         {
             return Err(invalid());
         }
@@ -172,6 +252,21 @@ impl Settings {
         {
             return Err(invalid());
         }
+        if version < 6
+            && (SYSTEM_KEYS.into_iter().any(|key| seen.contains(key))
+                || result.modules.page == island_core::modules::Page::System)
+        {
+            return Err(invalid());
+        }
+        if version < 7
+            && (V7_KEYS.into_iter().any(|key| seen.contains(key))
+                || matches!(
+                    result.modules.page,
+                    island_core::modules::Page::Clipboard | island_core::modules::Page::Files
+                ))
+        {
+            return Err(invalid());
+        }
         if version < 4
             && (seen.iter().any(|k| {
                 k.starts_with("timer_")
@@ -180,21 +275,26 @@ impl Settings {
         {
             return Err(invalid());
         }
-        if (!result.modules.media_enabled
-            && result.modules.page == island_core::modules::Page::Media)
-            || (!result.modules.timer_enabled
-                && result.modules.page == island_core::modules::Page::Timer)
-            || (!result.modules.launcher_enabled
-                && result.modules.page == island_core::modules::Page::Launcher)
-        {
-            result.modules.page = island_core::modules::Page::Home;
-        }
+        result.modules.normalize();
         Ok(result)
     }
     fn text(&self) -> String {
         // Keep the reference version's format while no new shortcut is configured.
         // This makes rollback safe for the default case without rewriting user placement.
-        let version = if !self.modules.launcher_enabled
+        let version = if self.modules.clipboard_enabled
+            || !self.modules.files_enabled
+            || self.appearance != island_core::appearance::Appearance::default()
+            || matches!(
+                self.modules.page,
+                island_core::modules::Page::Clipboard | island_core::modules::Page::Files
+            ) {
+            7
+        } else if !self.modules.system_enabled
+            || self.indicators != island_core::system::Indicators::default()
+            || self.modules.page == island_core::modules::Page::System
+        {
+            6
+        } else if !self.modules.launcher_enabled
             || self.modules.page == island_core::modules::Page::Launcher
         {
             5
@@ -206,10 +306,8 @@ impl Settings {
             4
         } else if self.modules != island_core::modules::Modules::default() {
             3
-        } else if self.concentration_shortcut.is_empty() {
-            1
         } else {
-            2
+            1
         };
         let mut text = format!(
             "version={version}\nmonitor={}\nx={}\ny={}\nhotkey={}\n",
@@ -223,14 +321,8 @@ impl Settings {
             }
         );
         if version >= 2 {
-            text.push_str(&format!(
-                "concentration_hotkey={}\n",
-                if self.concentration_shortcut.is_empty() {
-                    "none"
-                } else {
-                    &self.concentration_shortcut
-                }
-            ));
+            // Required by the format of versions 3 and later.
+            text.push_str("concentration_hotkey=none\n");
         }
         if version >= 3 {
             text.push_str(&format!(
@@ -241,17 +333,58 @@ impl Settings {
                     island_core::modules::Page::Media => "media",
                     island_core::modules::Page::Timer => "timer",
                     island_core::modules::Page::Launcher => "launcher",
+                    island_core::modules::Page::System => "system",
+                    island_core::modules::Page::Clipboard => "clipboard",
+                    island_core::modules::Page::Files => "files",
                 }
             ));
         }
         if version >= 4 {
             text.push_str(&format!("timer_enabled={}\ntimer_mode={}\ntimer_minutes={}\nwork_minutes={}\nshort_minutes={}\nlong_minutes={}\n", self.modules.timer_enabled, if self.timer_mode == island_core::timer::Mode::Timer { "timer" } else { "pomodoro" }, self.timer.minutes, self.timer.work, self.timer.short_break, self.timer.long_break));
         }
-        if version == 5 {
+        if version >= 5 {
             text.push_str(&format!(
                 "launcher_enabled={}\n",
                 self.modules.launcher_enabled
             ));
+        }
+        if version >= 6 {
+            let shown = self.indicators.0;
+            text.push_str(&format!(
+                "system_enabled={}\nsystem_cpu={}\nsystem_memory={}\nsystem_battery={}\nsystem_network={}\n",
+                self.modules.system_enabled, shown.cpu, shown.memory, shown.battery, shown.network
+            ));
+        }
+        if version >= 7 {
+            let look = self.appearance;
+            text.push_str(&format!(
+                "clipboard_enabled={}\nfiles_enabled={}\nalerts={}\nzoom={}\naccent={}\nanimation={}\n",
+                self.modules.clipboard_enabled,
+                self.modules.files_enabled,
+                look.alerts,
+                look.zoom,
+                look.accent.key(),
+                look.motion.key()
+            ));
+            // Written only when turned off, so that other v7 files stay unchanged.
+            if !look.hover_open {
+                text.push_str("hover_open=false\n");
+            }
+            if !look.click_through {
+                text.push_str("click_through=false\n");
+            }
+            if !look.compact_info {
+                text.push_str("compact_info=false\n");
+            }
+            if !look.ambient {
+                text.push_str("ambient_screen=false\n");
+            }
+            if look.lock_cover {
+                text.push_str("lock_screen=true\n");
+            }
+            if !look.protect {
+                text.push_str("protect_private=false\n");
+            }
         }
         text
     }
@@ -377,7 +510,6 @@ mod tests {
                 y: 789000,
             },
             shortcut: "Ctrl+Shift+F10".into(),
-            concentration_shortcut: "Ctrl+Shift+F9".into(),
             ..Default::default()
         };
         assert_eq!(Settings::parse(&s.text()).unwrap(), s);
@@ -399,7 +531,6 @@ mod tests {
         .unwrap();
         assert_eq!(migrated.position, s.position);
         assert_eq!(migrated.shortcut, s.shortcut);
-        assert!(migrated.concentration_shortcut.is_empty());
         assert_eq!(Settings::parse(&migrated.text()).unwrap(), migrated);
         assert!(Settings::parse("version=2\nmonitor=\nx=0\ny=0\nhotkey=none").is_err());
     }
@@ -415,10 +546,6 @@ mod tests {
         assert!(serialized.starts_with("version=3\n"));
         assert_eq!(Settings::parse(&serialized).unwrap(), settings);
         assert_eq!(settings.position, original.position);
-        assert_eq!(
-            settings.concentration_shortcut,
-            original.concentration_shortcut
-        );
         assert_eq!(
             Settings::parse(&serialized.replace("active_page=home", "active_page=media"))
                 .unwrap()
@@ -481,6 +608,92 @@ mod tests {
         ] {
             assert!(Settings::parse(&invalid).is_err());
         }
+    }
+    #[test]
+    fn system_v6_roundtrip_and_older_schemas_keep_every_indicator() {
+        use island_core::{modules::Page, system::Indicators};
+        let old =
+            Settings::parse("version=1\nmonitor=DISPLAY1\nx=123\ny=456\nhotkey=none\n").unwrap();
+        assert!(old.modules.system_enabled && old.indicators == Indicators::default());
+        assert!(old.text().starts_with("version=1\n"));
+        let mut s = old.clone();
+        s.modules.page = Page::System;
+        s.indicators.0.network = false;
+        let text = s.text();
+        assert!(text.starts_with("version=6\n"));
+        assert_eq!(Settings::parse(&text).unwrap(), s);
+        assert_eq!(
+            Settings::parse(&text.replace("system_enabled=true", "system_enabled=false"))
+                .unwrap()
+                .modules
+                .page,
+            Page::Home
+        );
+        for invalid in [
+            text.replace("version=6", "version=5"),
+            text.replace("system_network=false\n", ""),
+            text.replace("system_cpu=true", "system_cpu=1"),
+            "version=1\nmonitor=\nx=0\ny=0\nhotkey=none\nsystem_cpu=true\n".into(),
+        ] {
+            assert!(Settings::parse(&invalid).is_err(), "{invalid}");
+        }
+        // The largest accepted file still fits under the 4 KiB read limit.
+        s.monitor = "M".repeat(128);
+        assert!(s.text().len() < 4096);
+        // Turning everything back on restores the earlier rollback-compatible format.
+        s.modules.page = Page::Media;
+        s.indicators = Indicators::default();
+        s.monitor = old.monitor.clone();
+        assert_eq!(s.text(), old.text());
+    }
+    #[test]
+    fn v7_keeps_consent_appearance_and_refuses_unknown_values() {
+        use island_core::{
+            appearance::{Accent, Motion},
+            modules::Page,
+        };
+        let old =
+            Settings::parse("version=1\nmonitor=DISPLAY1\nx=123\ny=456\nhotkey=none\n").unwrap();
+        assert!(!old.modules.clipboard_enabled, "consent is never assumed");
+        assert!(old.modules.files_enabled && old.appearance.alerts);
+        let mut s = old.clone();
+        s.modules.clipboard_enabled = true;
+        s.modules.page = Page::Clipboard;
+        s.appearance.zoom = 115;
+        s.appearance.accent = Accent::Amber;
+        s.appearance.motion = Motion::Off;
+        s.appearance.alerts = false;
+        s.appearance.hover_open = false;
+        s.appearance.compact_info = false;
+        s.appearance.ambient = false;
+        s.appearance.protect = false;
+        s.appearance.lock_cover = true;
+        let text = s.text();
+        assert!(text.starts_with("version=7\n"));
+        assert_eq!(Settings::parse(&text).unwrap(), s);
+        assert_eq!(
+            Settings::parse(&text.replace("clipboard_enabled=true", "clipboard_enabled=false"))
+                .unwrap()
+                .modules
+                .page,
+            Page::Home
+        );
+        // A v7 key may be left out; it then takes its default.
+        let partial = Settings::parse(&text.replace("zoom=115\n", "")).unwrap();
+        assert_eq!(partial.appearance.zoom, 100);
+        for invalid in [
+            text.replace("version=7", "version=6"),
+            text.replace("zoom=115", "zoom=500"),
+            text.replace("accent=amber", "accent=rouge"),
+            text.replace("animation=off", "animation=slow"),
+            text.replace("system_cpu=true\n", ""),
+            format!("{text}inconnu=1\n"),
+        ] {
+            assert!(Settings::parse(&invalid).is_err(), "{invalid}");
+        }
+        s.monitor = "M".repeat(128);
+        s.shortcut = "Ctrl+Alt+Shift+F11".into();
+        assert!(s.text().len() < 4096);
     }
     #[test]
     fn launcher_v5_preserves_previous_modules_and_position() {

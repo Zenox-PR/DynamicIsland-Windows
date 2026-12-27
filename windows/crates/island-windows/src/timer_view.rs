@@ -92,9 +92,15 @@ impl App {
         if let Some(phase) = self.timer.model.settle(now()) {
             diagnostic(&format!("timer completed: {}", phase.label()));
             self.render_key = None;
+            self.alerts_push(
+                island_core::notify::Kind::TimerDone,
+                "Minuteur terminé",
+                phase.label().into(),
+            );
             // Copy: NIF_INFO must not remain in the tray registration/recovery state.
             // Windows may suppress the notification. Finished state remains visible in the page.
-            if !self.tray.hWnd.is_null() {
+            // Silent mode: the finished state stays visible in the page only.
+            if self.settings.appearance.alerts && !self.tray.hWnd.is_null() {
                 let mut info = self.tray;
                 info.uFlags = NIF_INFO | NIF_REALTIME;
                 info.dwInfoFlags = NIIF_INFO | NIIF_NOSOUND | NIIF_RESPECT_QUIET_TIME;
@@ -143,7 +149,10 @@ impl App {
         }
         self.timer.armed = None;
         self.reconcile_timer();
-        if self.settings.modules.timer_visible() && self.panel_ready() {
+        // A completion clears the render key: the banner needs a frame on any page.
+        if (self.settings.modules.timer_visible() && self.panel_ready())
+            || self.render_key.is_none()
+        {
             self.render_key = None;
             self.frame()?;
         } else {
@@ -275,6 +284,7 @@ impl App {
                 x: self.bounds.left + (268.0 * self.scale) as i32,
                 y: self.bounds.top + (151.0 * self.scale) as i32,
             };
+            let _skin = crate::dark_menu::apply(root.0);
             let selected = TrackPopupMenu(
                 root.0,
                 TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,

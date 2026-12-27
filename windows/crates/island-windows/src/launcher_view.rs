@@ -202,6 +202,7 @@ impl App {
             }
             let mut point = POINT::default();
             GetCursorPos(&mut point);
+            let _skin = crate::dark_menu::apply(menu);
             let choice = TrackPopupMenu(
                 menu,
                 TPM_RETURNCMD | TPM_NONOTIFY,

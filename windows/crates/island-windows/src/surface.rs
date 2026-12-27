@@ -1,28 +1,53 @@
 use std::{io, mem::size_of, ptr::null_mut};
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, UI::WindowsAndMessaging::*};
 
+/// Unavailable list entries and controls: readable, clearly weaker than the rest.
+const DIMMED: u32 = 0x6b6e76;
+
+/// Semibold text for names and page titles.
+const STRONG: usize = 4;
+/// Windows icon font, then its smaller size for buttons.
+const ICON: usize = 5;
+const SMALL_ICON: usize = 6;
+
 /// Cached per DPI, independent of the DIB resized during an animation.
 pub struct Typography {
     pub scale: f64,
-    fonts: [HFONT; 4],
+    fonts: [HFONT; 7],
     text: [Vec<u16>; 4],
 }
 impl Typography {
     pub fn new(scale: f64) -> io::Result<Self> {
         let mut cache = Self {
             scale,
-            fonts: [null_mut(); 4],
+            fonts: [null_mut(); 7],
             text: island_ui::LABELS.map(|s| s.encode_utf16().collect()),
         };
         // SAFETY: created fonts are owned by this cache, never retained selected in a DC.
         unsafe {
-            for (index, size) in island_ui::FONT_SIZES.into_iter().enumerate() {
+            // Windows 11 faces. GDI substitutes the closest font where one is missing.
+            let text = windows_sys::w!("Segoe UI Variable Text");
+            let display = windows_sys::w!("Segoe UI Variable Display");
+            let icons = windows_sys::w!("Segoe Fluent Icons");
+            let [large, body, small, caption] = island_ui::FONT_SIZES;
+            for (index, (size, weight, face)) in [
+                (large, 600, display),
+                (body, 400, text),
+                (small, 400, text),
+                (caption, 400, text),
+                (12.5, 600, text),
+                (15.0, 400, icons),
+                (11.0, 400, icons),
+            ]
+            .into_iter()
+            .enumerate()
+            {
                 cache.fonts[index] = CreateFontW(
                     -(size * scale).round() as i32,
                     0,
                     0,
                     0,
-                    if index == 0 { 600 } else { 400 },
+                    weight,
                     0,
                     0,
                     0,
@@ -31,7 +56,7 @@ impl Typography {
                     0,
                     ANTIALIASED_QUALITY as u32,
                     0,
-                    windows_sys::w!("Segoe UI"),
+                    face,
                 );
                 if cache.fonts[index].is_null() {
                     return Err(io::Error::last_os_error());
@@ -109,14 +134,6 @@ impl Surface {
         }
     }
 
-    pub fn draw_concentration(&mut self) {
-        // SAFETY: this owned DIB contains exactly width*height u32 pixels; no GDI text draw.
-        let pixels = unsafe {
-            std::slice::from_raw_parts_mut(self.pixels, (self.width * self.height) as usize)
-        };
-        island_ui::paint_concentration(pixels, self.size());
-    }
-
     pub fn draw_media(
         &mut self,
         radius: f64,
@@ -140,12 +157,6 @@ impl Surface {
             let pixels =
                 std::slice::from_raw_parts_mut(self.pixels, (self.width * self.height) as usize);
             island_ui::paint(pixels, self.size(), radius, scale, focused, 0.0);
-            // Replace the normal compact handle with the media source header.
-            for y in (10.0 * scale) as i32..(22.0 * scale).ceil() as i32 {
-                for x in (150.0 * scale) as i32..(234.0 * scale).ceil() as i32 {
-                    pixels[(y * self.width + x) as usize] = 0xff000000 | island_ui::BACKGROUND;
-                }
-            }
             island_ui::media::paint(
                 pixels,
                 self.size(),
@@ -195,67 +206,47 @@ impl Surface {
             .into()
         };
         for (index, text) in [title, secondary, source, &status].into_iter().enumerate() {
-            self.label(
+            // The player name ends against its chevron.
+            self.aligned(
                 typography,
                 index,
                 text,
                 island_ui::media::text_rect(index, scale),
+                island_ui::TEXT[index],
+                if index == 2 { DT_RIGHT } else { DT_LEFT },
             )?;
         }
         Ok(())
     }
 
-    pub(super) fn draw_home(
+    pub(super) fn draw_system(
         &mut self,
         radius: f64,
         scale: f64,
         focused: bool,
         fonts: &Typography,
-        modules: island_core::modules::Modules,
+        readings: &island_core::system::Readings,
+        shown: island_core::system::Selection,
     ) -> io::Result<()> {
-        self.draw(radius, scale, 0.0, focused, fonts)?;
+        use island_ui::system as page;
+        self.draw_shell(radius, scale, focused, fonts)?;
+        let rows = page::rows(readings, shown);
+        // SAFETY: owned and flushed DIB; gauges are CPU raster before the next GDI text.
         let pixels = unsafe {
             std::slice::from_raw_parts_mut(self.pixels, (self.width * self.height) as usize)
         };
-        // The normal compact handle is replaced by the navigation in expanded pages.
-        for y in (10.0 * scale) as i32..(22.0 * scale).ceil() as i32 {
-            for x in (150.0 * scale) as i32..(234.0 * scale).ceil() as i32 {
-                pixels[(y * self.width + x) as usize] = 0xff000000 | island_ui::BACKGROUND;
-            }
+        page::paint(pixels, self.size(), scale, &rows);
+        for (index, row) in rows.iter().enumerate() {
+            let font = if row.enabled { 1 } else { 3 };
+            self.label(fonts, font, row.label, page::label_rect(index, scale))?;
+            self.label(
+                fonts,
+                if row.enabled { 2 } else { 3 },
+                &row.value,
+                page::value_rect(index, row.gauge.is_some(), scale),
+            )?;
         }
-        island_ui::theme::rounded(
-            pixels,
-            self.size(),
-            [16.0, 76.0, 368.0, 103.0].map(|n| n * scale),
-            12.0 * scale,
-            island_ui::theme::SURFACE,
-        );
-        island_ui::theme::rounded(
-            pixels,
-            self.size(),
-            [16.0, 106.0, 368.0, 133.0].map(|n| n * scale),
-            12.0 * scale,
-            island_ui::theme::SURFACE,
-        );
-        let rect = |r| island_ui::navigation::text_rect(r, scale);
-        self.label(
-            fonts,
-            if modules.media_enabled { 1 } else { 3 },
-            island_core::modules::CATALOG[0].label,
-            rect([26.0, 79.0, 224.0, 100.0]),
-        )?;
-        self.label(
-            fonts,
-            if modules.timer_enabled { 1 } else { 3 },
-            island_core::modules::CATALOG[1].label,
-            rect([26.0, 109.0, 224.0, 130.0]),
-        )?;
-        self.label(
-            fonts,
-            3,
-            "Choisissez les modules à garder actifs.",
-            rect([24.0, 138.0, 360.0, 156.0]),
-        )
+        self.label(fonts, 3, page::footer(shown), page::footer_rect(scale))
     }
     pub(super) fn draw_navigation(
         &mut self,
@@ -276,97 +267,548 @@ impl Surface {
             } else {
                 Action::Pomodoro
             });
+            // The selected half of the segmented control.
             island_ui::theme::rounded(
                 pixels,
                 self.size(),
-                [r[0] + 10.0, r[3] - 2.0, r[2] - 10.0, r[3]].map(|n| n * scale),
-                scale,
-                island_ui::theme::ACCENT,
+                [r[0], r[1], r[2], r[3]].map(|n| n * scale),
+                8.0 * scale,
+                island_ui::theme::SELECTED,
             );
         }
+        let actions = nav::actions(modules, feedback.locked);
+        let area = |r| nav::text_rect(r, scale);
+        let current = nav::current_tab(modules.page);
+        for tab in nav::TABS {
+            let lit = tab == current;
+            let (glyph, color) = match tab {
+                Action::Tab(i) => {
+                    let index = usize::from(i);
+                    let color = if !modules.enabled(nav::TILES[index].0) {
+                        island_ui::theme::SELECTED
+                    } else if lit {
+                        nav::COLORS[index]
+                    } else {
+                        island_ui::TEXT[1]
+                    };
+                    (nav::ICONS[index], color)
+                }
+                Action::Home => ("\u{E80F}", island_ui::TEXT[if lit { 0 } else { 1 }]),
+                _ => ("\u{E713}", island_ui::TEXT[1]),
+            };
+            self.aligned(fonts, ICON, glyph, area(nav::rect(tab)), color, DT_CENTER)?;
+        }
+        let pointed = [feedback.hover, feedback.focus]
+            .into_iter()
+            .flatten()
+            .find(|a| nav::tab_name(*a).is_some());
+        if let Some(name) = nav::tab_name(pointed.unwrap_or(current)) {
+            self.aligned(
+                fonts,
+                2,
+                name,
+                area(nav::TAB_NAME),
+                island_ui::TEXT[1],
+                DT_RIGHT,
+            )?;
+        }
         for (action, text) in [
-            (Action::Home, "Accueil"),
-            (Action::Media, "Médias"),
-            (Action::Timer, "Minuteurs"),
-            (Action::Launcher, "Raccourcis"),
-            (Action::OpenLauncher, "Raccourcis  ›"),
-            (
-                Action::ToggleLauncher,
-                if modules.launcher_enabled {
-                    "Désactiver"
-                } else {
-                    "Activer"
-                },
-            ),
-            (
-                Action::ToggleTimer,
-                if modules.timer_enabled {
-                    "Désactiver"
-                } else {
-                    "Activer"
-                },
-            ),
+            (Action::SystemMeasures, "Mesures…"),
             (Action::Countdown, "Minuteur"),
             (Action::Pomodoro, "Pomodoro"),
             (Action::TimerPrimary, timer.primary_label()),
             (Action::TimerReset, "Réinitialiser"),
             (Action::TimerSettings, "Durées…"),
-            (
-                Action::ToggleMedia,
-                if modules.media_enabled {
-                    "Désactiver"
-                } else {
-                    "Activer"
-                },
-            ),
         ] {
-            if action == Action::Timer && modules.launcher_visible() {
+            if !actions.contains(&action) {
                 continue;
             }
-            if !nav::actions(modules).contains(&action)
-                && !matches!(action, Action::Home | Action::Media | Action::Timer)
-            {
-                continue;
-            }
-            let r = nav::rect(action);
-            self.label(
+            let [left, top, right, bottom] = nav::rect(action);
+            let dim = matches!(
+                action,
+                Action::Countdown | Action::Pomodoro | Action::TimerSettings
+            ) && !timer.configurable();
+            let color = if dim { DIMMED } else { island_ui::TEXT[0] };
+            self.aligned(
                 fonts,
-                if (action == Action::Media && !modules.media_enabled)
-                    || (action == Action::Timer && !modules.timer_enabled)
-                    || (action == Action::OpenLauncher && !modules.launcher_enabled)
-                    || (matches!(
-                        action,
-                        Action::Countdown | Action::Pomodoro | Action::TimerSettings
-                    ) && !timer.configurable())
-                {
-                    3
-                } else {
-                    2
-                },
+                1,
                 text,
-                nav::text_rect([r[0] + 10.0, r[1] + 3.0, r[2] - 6.0, r[3] - 3.0], scale),
+                area([left + 3.0, top + 2.0, right - 3.0, bottom - 3.0]),
+                color,
+                DT_CENTER,
+            )?;
+        }
+        if modules.page == island_core::modules::Page::Home {
+            for (index, (id, open, _, text)) in nav::TILES.into_iter().enumerate() {
+                let [name, detail, chip] = nav::tile_text(open);
+                let enabled = modules.enabled(id);
+                self.aligned(
+                    fonts,
+                    ICON,
+                    nav::ICONS[index],
+                    area(chip),
+                    island_ui::TEXT[if enabled { 0 } else { 1 }],
+                    DT_CENTER,
+                )?;
+                self.tinted(
+                    fonts,
+                    STRONG,
+                    text,
+                    area(name),
+                    island_ui::TEXT[if enabled { 0 } else { 1 }],
+                )?;
+                self.label(
+                    fonts,
+                    2,
+                    if enabled {
+                        nav::HINTS[index]
+                    } else {
+                        "Désactivé"
+                    },
+                    area(detail),
+                )?;
+            }
+        }
+        Ok(())
+    }
+    /// Text of the clipboard and files pages; button backgrounds come from navigation.
+    pub(super) fn draw_list_content(
+        &mut self,
+        scale: f64,
+        fonts: &Typography,
+        content: &super::navigation::ListContent,
+    ) -> io::Result<()> {
+        use island_ui::navigation::{self as nav};
+        // The page arrows, when there are some, take the end of the header line.
+        let paged = content
+            .labels
+            .iter()
+            .any(|(action, ..)| *action == nav::Action::PreviousItems);
+        let right = if paged { 180.0 } else { 262.0 };
+        self.label(
+            fonts,
+            3,
+            &content.header,
+            nav::text_rect([24.0, 43.0, right, 62.0], scale),
+        )?;
+        if content.locked {
+            self.aligned(
+                fonts,
+                SMALL_ICON,
+                "\u{E72E}",
+                nav::text_rect([172.0, 66.0, 212.0, 88.0], scale),
+                island_ui::theme::accent(),
+                DT_CENTER,
+            )?;
+        }
+        if let Some(empty) = content.empty {
+            let area = if content.locked {
+                [24.0, 92.0, 360.0, 112.0]
+            } else {
+                [28.0, 92.0, 360.0, 112.0]
+            };
+            if content.locked {
+                let color = island_ui::TEXT[3];
+                let area = nav::text_rect(area, scale);
+                self.aligned(fonts, 2, empty, area, color, DT_CENTER)?;
+            } else {
+                self.label(fonts, 2, empty, nav::text_rect(area, scale))?;
+            }
+        }
+        for (action, text, dim) in &content.labels {
+            let r = nav::rect(*action);
+            let color = if *dim {
+                DIMMED
+            } else if *action == nav::Action::Unlock {
+                0xffffff
+            } else {
+                island_ui::TEXT[0]
+            };
+            let glyph = match text.as_str() {
+                "✕" => Some("\u{E711}"),
+                "‹" => Some("\u{E76B}"),
+                "›" => Some("\u{E76C}"),
+                _ => None,
+            };
+            let row = matches!(
+                action,
+                nav::Action::ClipboardCopy(_) | nav::Action::FilesOpen(_)
+            );
+            let inset = if row { 10.0 } else { 3.0 };
+            self.aligned(
+                fonts,
+                if glyph.is_some() { SMALL_ICON } else { 1 },
+                glyph.unwrap_or(text),
+                nav::text_rect([r[0] + inset, r[1] + 1.0, r[2] - 3.0, r[3] - 1.0], scale),
+                color,
+                if row { DT_LEFT } else { DT_CENTER },
             )?;
         }
         Ok(())
     }
-    pub(super) fn draw_launcher_shell(
+
+    /// The resting compact island: cover and title, countdown, or the time.
+    pub(super) fn draw_live(
+        &mut self,
+        radius: f64,
+        scale: f64,
+        focused: bool,
+        fonts: &Typography,
+        live: &super::live_view::Live,
+    ) -> io::Result<()> {
+        use super::live_view::Live;
+        self.draw(radius, scale, 0.0, focused, fonts)?;
+        let size = self.size();
+        // SAFETY: owned and flushed DIB; CPU raster precedes the next GDI text.
+        let pixels = unsafe {
+            std::slice::from_raw_parts_mut(self.pixels, (self.width * self.height) as usize)
+        };
+        let px = |r: [f64; 4]| r.map(|n| n * scale);
+        let centre = f64::from(self.width) / 2.0;
+        // Remove the idle handle before writing over the middle of the shape.
+        island_ui::theme::rounded(
+            pixels,
+            size,
+            [
+                centre - 17.0 * scale,
+                12.0 * scale,
+                centre + 17.0 * scale,
+                20.0 * scale,
+            ],
+            0.0,
+            island_ui::BACKGROUND,
+        );
+        let area = |r| island_ui::navigation::text_rect(r, scale);
+        match live {
+            Live::Media { title, art } => {
+                let cover = px([6.0, 5.0, 28.0, 27.0]);
+                island_ui::theme::rounded(
+                    pixels,
+                    size,
+                    cover,
+                    7.0 * scale,
+                    island_ui::theme::PRESSED,
+                );
+                if let Some(art) = art {
+                    island_ui::live::thumbnail(pixels, size, cover, 7.0 * scale, art, 1.0);
+                }
+                // A still equaliser: a sign of playback without a permanent animation.
+                for (x, top) in [(150.0, 13.0), (155.0, 9.0), (160.0, 15.0)] {
+                    island_ui::theme::rounded(
+                        pixels,
+                        size,
+                        px([x, top, x + 3.0, 22.0]),
+                        1.5 * scale,
+                        island_ui::theme::accent(),
+                    );
+                }
+                if art.is_none() {
+                    self.aligned(
+                        fonts,
+                        SMALL_ICON,
+                        "\u{E8D6}",
+                        area([6.0, 6.0, 28.0, 26.0]),
+                        island_ui::TEXT[0],
+                        DT_CENTER,
+                    )?;
+                }
+                self.tinted(
+                    fonts,
+                    STRONG,
+                    title,
+                    area([35.0, 7.0, 145.0, 25.0]),
+                    island_ui::TEXT[0],
+                )?;
+            }
+            Live::Timer { label, time } => {
+                self.aligned(
+                    fonts,
+                    ICON,
+                    "\u{E916}",
+                    area([9.0, 6.0, 29.0, 26.0]),
+                    island_ui::theme::accent(),
+                    DT_CENTER,
+                )?;
+                self.label(fonts, 2, label, area([33.0, 7.0, 110.0, 25.0]))?;
+                self.tinted(
+                    fonts,
+                    STRONG,
+                    time,
+                    area([112.0, 7.0, 164.0, 25.0]),
+                    island_ui::TEXT[0],
+                )?;
+            }
+            Live::Clock(text) => {
+                // The time stands out; the date stays quiet behind an accent dot.
+                let (time, date) = text.split_once("  ·  ").unwrap_or((text, ""));
+                island_ui::theme::rounded(
+                    pixels,
+                    size,
+                    px([75.0, 14.5, 78.0, 17.5]),
+                    1.5 * scale,
+                    island_ui::theme::accent(),
+                );
+                self.aligned(
+                    fonts,
+                    STRONG,
+                    time,
+                    area([20.0, 7.0, 68.0, 25.0]),
+                    island_ui::TEXT[0],
+                    DT_RIGHT,
+                )?;
+                self.label(fonts, 2, date, area([86.0, 7.0, 164.0, 25.0]))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The widened compact island: same height and top edge, one alert.
+    pub(super) fn draw_banner(
+        &mut self,
+        radius: f64,
+        scale: f64,
+        fonts: &Typography,
+        alert: Option<&island_core::notify::Alert>,
+        locked: bool,
+    ) -> io::Result<()> {
+        self.draw(radius, scale, 0.0, false, fonts)?;
+        let center = f64::from(self.width) / 2.0;
+        // SAFETY: owned and flushed DIB; CPU raster precedes the next GDI text.
+        let pixels = unsafe {
+            std::slice::from_raw_parts_mut(self.pixels, (self.width * self.height) as usize)
+        };
+        // Remove the idle handle before writing over the middle of the shape.
+        island_ui::theme::rounded(
+            pixels,
+            (self.width, self.height),
+            [
+                center - 17.0 * scale,
+                12.0 * scale,
+                center + 17.0 * scale,
+                20.0 * scale,
+            ],
+            0.0,
+            island_ui::BACKGROUND,
+        );
+        let Some(alert) = alert else {
+            return Ok(()); // still moving: shape only
+        };
+        use island_core::notify::Kind;
+        let (glyph, color) = match alert.kind {
+            Kind::TimerDone => ("\u{E916}", island_ui::theme::accent()),
+            Kind::BatteryLow => ("\u{E851}", 0xff7a7a),
+            Kind::PowerConnected => ("\u{E945}", 0x5fdba7),
+            Kind::PowerDisconnected => ("\u{E83F}", island_ui::theme::accent()),
+            Kind::FileAdded => ("\u{E8B7}", 0x5ed0ea),
+            Kind::Unlocked if locked => ("\u{E72E}", island_ui::TEXT[1]),
+            Kind::Unlocked => ("\u{E785}", 0x5fdba7),
+        };
+        let rect = |r| island_ui::navigation::text_rect(r, scale);
+        self.aligned(
+            fonts,
+            ICON,
+            glyph,
+            rect([10.0, 6.0, 30.0, 26.0]),
+            color,
+            DT_CENTER,
+        )?;
+        self.tinted(
+            fonts,
+            STRONG,
+            &alert.title,
+            rect([34.0, 7.0, 186.0, 25.0]),
+            island_ui::TEXT[0],
+        )?;
+        self.label(fonts, 2, &alert.detail, rect([192.0, 7.0, 288.0, 25.0]))
+    }
+
+    /// The full-screen player. Sizes follow the height of the screen. For the lock-screen
+    /// picture, Windows draws its own clock at the top: everything moves below it.
+    pub(super) fn draw_ambient(
+        &mut self,
+        content: &super::ambient_view::Content,
+        lock: bool,
+    ) -> io::Result<()> {
+        let (width, height) = self.size();
+        let unit = f64::from(height) / 1080.0;
+        let tint = content
+            .art
+            .as_deref()
+            .map_or(0x2a2c33, island_ui::live::average);
+        let top = island_ui::mix(0x07080a, tint, 0.45);
+        // SAFETY: owned DIB of width*height pixels; no GDI text is pending.
+        let pixels =
+            unsafe { std::slice::from_raw_parts_mut(self.pixels, (width * height) as usize) };
+        if let Some(art) = &content.art {
+            island_ui::live::backdrop(pixels, (width, height), art);
+        } else {
+            for (y, row) in pixels.chunks_mut(width as usize).enumerate() {
+                let depth = y as f64 / f64::from(height);
+                row.fill(0xff000000 | island_ui::mix(top, 0x050607, depth));
+            }
+        }
+        // The lock-screen picture has no clock of its own and can give the cover more room.
+        let (top_edge, large) = if lock { (290.0, 500.0) } else { (232.0, 440.0) };
+        let (wide, tall) = content.art.as_deref().map_or((large, large), |art| {
+            island_ui::live::large_cover(art, large)
+        });
+        // Centred in the room kept for it; the titles stay just below.
+        let start = top_edge + (large - tall) / 2.0;
+        let below = start + tall - 672.0;
+        let left = ((f64::from(width) - wide * unit) / 2.0).round();
+        let above = (start * unit).round();
+        let cover = [
+            left,
+            above,
+            left + (wide * unit).round(),
+            above + (tall * unit).round(),
+        ];
+        let radius = tall * unit * 0.045;
+        island_ui::live::shadow(pixels, (width, height), cover, radius, 70.0 * unit, 0.55);
+        island_ui::theme::rounded(
+            pixels,
+            (width, height),
+            cover,
+            radius,
+            island_ui::theme::PRESSED,
+        );
+        if let Some(art) = &content.art {
+            island_ui::live::thumbnail(pixels, (width, height), cover, radius, art, 1.0);
+        }
+        let middle = f64::from(width);
+        let line = |from: f64, to: f64| island_ui::TextRect {
+            left: (middle * 0.08) as i32,
+            top: (from * unit) as i32,
+            right: (middle * 0.92) as i32,
+            bottom: (to * unit) as i32,
+        };
+        let display = windows_sys::w!("Segoe UI Variable Display");
+        let text = windows_sys::w!("Segoe UI Variable Text");
+        let icons = windows_sys::w!("Segoe Fluent Icons");
+        if content.art.is_none() {
+            self.poster(
+                icons,
+                150.0 * unit,
+                400,
+                "\u{E8D6}",
+                line(top_edge, top_edge + large),
+                0x9a9da8,
+            )?;
+        }
+        if !lock {
+            self.poster(
+                display,
+                96.0 * unit,
+                600,
+                &content.time,
+                line(48.0, 158.0),
+                0xffffff,
+            )?;
+            self.poster(
+                text,
+                24.0 * unit,
+                400,
+                &content.date,
+                line(160.0, 196.0),
+                0xdcdce2,
+            )?;
+        }
+        self.poster(
+            display,
+            46.0 * unit,
+            600,
+            &content.title,
+            line(706.0 + below, 766.0 + below),
+            0xffffff,
+        )?;
+        self.poster(
+            text,
+            30.0 * unit,
+            400,
+            &content.artist,
+            line(768.0 + below, 812.0 + below),
+            0xdcdce2,
+        )?;
+        if lock {
+            return Ok(());
+        }
+        self.poster(
+            text,
+            17.0 * unit,
+            400,
+            "Bougez la souris ou appuyez sur une touche pour revenir",
+            line(1020.0, 1050.0),
+            0xa0a0a8,
+        )
+    }
+
+    /// One centred line with its own font, for sizes the island never uses.
+    fn poster(
+        &mut self,
+        face: windows_sys::core::PCWSTR,
+        size: f64,
+        weight: i32,
+        value: &str,
+        area: island_ui::TextRect,
+        rgb: u32,
+    ) -> io::Result<()> {
+        let value: Vec<u16> = value.encode_utf16().collect();
+        // SAFETY: the font lives for this call and is deselected before being deleted.
+        unsafe {
+            let font = CreateFontW(
+                -(size.round() as i32).max(8),
+                0,
+                0,
+                0,
+                weight,
+                0,
+                0,
+                0,
+                DEFAULT_CHARSET as u32,
+                0,
+                0,
+                ANTIALIASED_QUALITY as u32,
+                0,
+                face,
+            );
+            if font.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            let old = SelectObject(self.dc, font);
+            SetBkMode(self.dc, TRANSPARENT as i32);
+            SetTextColor(self.dc, (rgb & 255) << 16 | (rgb & 0xff00) | (rgb >> 16));
+            let mut rect = RECT {
+                left: area.left,
+                top: area.top,
+                right: area.right,
+                bottom: area.bottom,
+            };
+            DrawTextW(
+                self.dc,
+                value.as_ptr(),
+                value.len() as i32,
+                &mut rect,
+                DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS | DT_CENTER | DT_VCENTER,
+            );
+            SelectObject(self.dc, old);
+            DeleteObject(font);
+            GdiFlush();
+            for y in area.top.max(0)..area.bottom.min(self.height) {
+                for x in area.left.max(0)..area.right.min(self.width) {
+                    *self.pixels.add((y * self.width + x) as usize) |= 0xff000000;
+                }
+            }
+        }
+        Ok(())
+    }
+    pub(super) fn draw_shell(
         &mut self,
         radius: f64,
         scale: f64,
         focused: bool,
         fonts: &Typography,
     ) -> io::Result<()> {
-        self.draw(radius, scale, 0.0, focused, fonts)?;
-        // SAFETY: owned and flushed DIB. Clear the compact handle under the expanded tabs.
-        let pixels = unsafe {
-            std::slice::from_raw_parts_mut(self.pixels, (self.width * self.height) as usize)
-        };
-        for y in (10.0 * scale) as i32..(22.0 * scale).ceil() as i32 {
-            for x in (150.0 * scale) as i32..(234.0 * scale).ceil() as i32 {
-                pixels[(y * self.width + x) as usize] = 0xff000000 | island_ui::BACKGROUND;
-            }
-        }
-        Ok(())
+        self.draw(radius, scale, 0.0, focused, fonts)
     }
     pub(super) fn draw_launcher_content(
         &mut self,
@@ -466,11 +908,6 @@ impl Surface {
         let pixels = unsafe {
             std::slice::from_raw_parts_mut(self.pixels, (self.width * self.height) as usize)
         };
-        for y in (10.0 * scale) as i32..(22.0 * scale).ceil() as i32 {
-            for x in (150.0 * scale) as i32..(234.0 * scale).ceil() as i32 {
-                pixels[(y * self.width + x) as usize] = 0xff000000 | island_ui::BACKGROUND;
-            }
-        }
         let remaining = timer.remaining(now);
         let fill = 1.0 - remaining as f64 / timer.duration() as f64;
         island_ui::theme::rounded(
@@ -478,7 +915,7 @@ impl Surface {
             self.size(),
             [24.0, 109.0, 360.0, 113.0].map(|n| n * scale),
             2.0 * scale,
-            island_ui::theme::SURFACE,
+            island_ui::theme::PRESSED,
         );
         if fill > 0.0 {
             island_ui::theme::rounded(
@@ -486,7 +923,7 @@ impl Surface {
                 self.size(),
                 [24.0, 109.0, 24.0 + 336.0 * fill, 113.0].map(|n| n * scale),
                 2.0 * scale,
-                island_ui::theme::ACCENT,
+                island_ui::theme::accent(),
             );
         }
         let rect = |r| island_ui::navigation::text_rect(r, scale);
@@ -617,6 +1054,29 @@ impl Surface {
         text: &str,
         area: island_ui::TextRect,
     ) -> io::Result<()> {
+        self.tinted(cache, index, text, area, island_ui::TEXT[index])
+    }
+
+    fn tinted(
+        &mut self,
+        cache: &Typography,
+        index: usize,
+        text: &str,
+        area: island_ui::TextRect,
+        rgb: u32,
+    ) -> io::Result<()> {
+        self.aligned(cache, index, text, area, rgb, DT_LEFT)
+    }
+
+    fn aligned(
+        &mut self,
+        cache: &Typography,
+        index: usize,
+        text: &str,
+        area: island_ui::TextRect,
+        rgb: u32,
+        align: u32,
+    ) -> io::Result<()> {
         if text.is_empty() {
             return Ok(());
         }
@@ -627,7 +1087,6 @@ impl Surface {
             if old.is_null() {
                 return Err(io::Error::last_os_error());
             }
-            let rgb = island_ui::TEXT[index];
             SetBkMode(self.dc, TRANSPARENT as i32);
             SetTextColor(self.dc, (rgb & 255) << 16 | (rgb & 0xff00) | (rgb >> 16));
             let mut rect = RECT {
@@ -641,7 +1100,7 @@ impl Surface {
                 text.as_ptr(),
                 text.len() as i32,
                 &mut rect,
-                DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS | DT_LEFT | DT_VCENTER,
+                DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS | align | DT_VCENTER,
             );
             SelectObject(self.dc, old);
             GdiFlush();
@@ -813,6 +1272,17 @@ impl Surface {
         Ok(())
     }
 
+    /// CPU raster of the whole bitmap. GDI calls must be flushed before, as in `draw`.
+    pub(super) fn raster(&mut self) -> &mut [u32] {
+        // SAFETY: flushes pending GDI batches; the DIB owns exactly width*height pixels.
+        unsafe {
+            GdiFlush();
+            std::slice::from_raw_parts_mut(self.pixels, (self.width * self.height) as usize)
+        }
+    }
+    pub(super) fn dc(&self) -> HDC {
+        self.dc
+    }
     pub fn size(&self) -> (i32, i32) {
         (self.width, self.height)
     }
@@ -841,6 +1311,151 @@ mod tests {
             )
         }
     }
+    /// Each page composed as a frame composes it, with the tab bar over its content.
+    #[test]
+    fn every_page_draws_its_tab_bar() {
+        use island_core::{
+            media::{Artwork, Capabilities, Playback, Session, Snapshot, Timeline},
+            modules::{Modules, Page},
+        };
+        use island_ui::navigation::{Action, Feedback};
+        let _guard = crate::NATIVE_TEST_LOCK.lock().unwrap();
+        let mut media = crate::media_view::View::default();
+        media.snapshot = Snapshot {
+            sessions: vec![Session {
+                id: 1,
+                title: "Titre d'exemple".into(),
+                artist: "Artiste d'exemple".into(),
+                source: "Lecteur de test".into(),
+                source_name: "Lecteur de test".into(),
+                playback: Playback::Playing,
+                capabilities: Capabilities {
+                    play: true,
+                    pause: true,
+                    toggle: true,
+                    previous: true,
+                    next: true,
+                },
+                timeline: Some(Timeline {
+                    position: 83.0,
+                    duration: 246.0,
+                    sampled: std::time::Instant::now(),
+                    rate: 1.0,
+                }),
+                artwork: Some(std::sync::Arc::new(Artwork {
+                    width: 2,
+                    height: 2,
+                    bgra: vec![
+                        40, 90, 220, 255, 60, 140, 240, 255, 160, 60, 120, 255, 200, 90, 80, 255,
+                    ],
+                })),
+                ..Default::default()
+            }],
+            selected: Some(1),
+            ..Default::default()
+        };
+        let launcher = crate::launcher_view::View {
+            catalog: Default::default(),
+            loaded: true,
+            ..Default::default()
+        };
+        // Five texts for four rows: the page arrows share the header line.
+        let mut labels = vec![
+            (Action::PreviousItems, "‹".to_string(), true),
+            (Action::NextItems, "›".to_string(), false),
+            (Action::ClipboardClear, "Vider".to_string(), false),
+        ];
+        for row in 0..4 {
+            labels.push((
+                Action::ClipboardCopy(row),
+                format!("Texte d'exemple {}", row + 1),
+                false,
+            ));
+            labels.push((Action::ClipboardRemove(row), "✕".to_string(), false));
+        }
+        let clipboard = crate::navigation::ListContent {
+            header: "Cliquez un texte pour le recopier".into(),
+            empty: None,
+            locked: false,
+            labels,
+        };
+        let readings = Default::default();
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let fonts = Typography::new(scale).unwrap();
+            let (w, h, r) = island_ui::dimensions(1.0, scale);
+            let mut surface = Surface::new(w, h).unwrap();
+            for (name, page) in [
+                ("home", Page::Home),
+                ("media", Page::Media),
+                ("timer", Page::Timer),
+                ("launcher", Page::Launcher),
+                ("system", Page::System),
+                ("clipboard", Page::Clipboard),
+                ("files", Page::Files),
+            ] {
+                let modules = Modules {
+                    page,
+                    clipboard_enabled: true,
+                    ..Default::default()
+                };
+                let timer = Default::default();
+                match page {
+                    Page::Media => surface.draw_media(r, scale, false, &fonts, &media),
+                    Page::Timer => surface.draw_timer(r, scale, false, &fonts, &timer, 0),
+                    Page::System => surface.draw_system(
+                        r,
+                        scale,
+                        false,
+                        &fonts,
+                        &readings,
+                        island_core::system::Selection::ALL,
+                    ),
+                    _ => surface.draw_shell(r, scale, false, &fonts),
+                }
+                .unwrap();
+                let feedback = Feedback {
+                    items: if page == Page::Clipboard { 4 } else { 0 },
+                    paged: page == Page::Clipboard,
+                    // A pointed tab: the bar names it instead of the open page.
+                    hover: (page == Page::Files).then_some(Action::Tab(4)),
+                    ..Default::default()
+                };
+                surface
+                    .draw_navigation(scale, &fonts, modules, &feedback, &timer)
+                    .unwrap();
+                if page == Page::Launcher {
+                    surface
+                        .draw_launcher_content(scale, &fonts, &launcher)
+                        .unwrap();
+                }
+                if page == Page::Clipboard {
+                    surface
+                        .draw_list_content(scale, &fonts, &clipboard)
+                        .unwrap();
+                }
+                // SAFETY: the draws above flushed GDI; only reads the owned DIB.
+                let pixels =
+                    unsafe { std::slice::from_raw_parts(surface.pixels, (w * h) as usize) };
+                for i in [
+                    0,
+                    w as usize - 1,
+                    (w * (h - 1)) as usize,
+                    (w * h - 1) as usize,
+                ] {
+                    assert_eq!(pixels[i] >> 24, 0, "{name} {scale}");
+                }
+                if scale == 1.25
+                    && let Some(dir) = std::env::var_os("ISLAND_PREVIEW_DIR")
+                {
+                    let dir = std::path::PathBuf::from(dir);
+                    std::fs::create_dir_all(&dir).unwrap();
+                    surface
+                        .save_preview(&dir.join(format!("page-{name}.bmp")), 0xe9edf2)
+                        .unwrap();
+                }
+            }
+        }
+    }
     #[test]
     fn navigation_pages_keep_transparent_corners_at_all_scales() {
         let _guard = crate::NATIVE_TEST_LOCK.lock().unwrap();
@@ -854,7 +1469,7 @@ mod tests {
                     page: island_core::modules::Page::Home,
                     ..Default::default()
                 };
-                surface.draw_home(r, scale, false, &fonts, modules).unwrap();
+                surface.draw_shell(r, scale, false, &fonts).unwrap();
                 surface
                     .draw_navigation(
                         scale,
@@ -904,9 +1519,7 @@ mod tests {
             let fonts = Typography::new(scale).unwrap();
             let (w, h, r) = island_ui::dimensions(1.0, scale);
             let mut surface = Surface::new(w, h).unwrap();
-            surface
-                .draw_launcher_shell(r, scale, false, &fonts)
-                .unwrap();
+            surface.draw_shell(r, scale, false, &fonts).unwrap();
             surface
                 .draw_navigation(
                     scale,
@@ -936,6 +1549,282 @@ mod tests {
                         0xe9edf2,
                     )
                     .unwrap();
+            }
+        }
+    }
+    #[test]
+    fn system_raster_keeps_transparency_and_releases_gdi_at_all_scales() {
+        use island_core::{
+            modules::{Modules, Page},
+            system::{Battery, Memory, Power, Rates, Reading, Readings, Selection},
+        };
+        let _guard = crate::NATIVE_TEST_LOCK.lock().unwrap();
+        let modules = Modules {
+            page: Page::System,
+            ..Default::default()
+        };
+        let measured = Readings {
+            cpu: Reading::Ready(23.0),
+            memory: Reading::Ready(Memory {
+                total: 32 << 30,
+                available: 12 << 30,
+            }),
+            power: Reading::Ready(Power {
+                battery: Battery::Present {
+                    percent: Some(100),
+                    charging: true,
+                },
+                ac_online: Some(true),
+            }),
+            network: Reading::Ready(Some(Rates {
+                down: 125_000_000,
+                up: 12_500_000,
+            })),
+        };
+        let states = [
+            ("pending", Readings::default(), Selection::ALL),
+            ("measured", measured, Selection::ALL),
+            (
+                "partial",
+                measured,
+                Selection {
+                    cpu: true,
+                    ..Default::default()
+                },
+            ),
+        ];
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let fonts = Typography::new(scale).unwrap();
+            let (w, h, r) = island_ui::dimensions(1.0, scale);
+            let mut surface = Surface::new(w, h).unwrap();
+            let baseline = counts();
+            for round in 0..20 {
+                for (name, readings, shown) in &states {
+                    surface
+                        .draw_system(r, scale, false, &fonts, readings, *shown)
+                        .unwrap();
+                    surface
+                        .draw_navigation(
+                            scale,
+                            &fonts,
+                            modules,
+                            &Default::default(),
+                            &Default::default(),
+                        )
+                        .unwrap();
+                    // SAFETY: drawing flushed GDI; the DIB owns width*height pixels.
+                    let pixels =
+                        unsafe { std::slice::from_raw_parts(surface.pixels, (w * h) as usize) };
+                    for i in [
+                        0,
+                        w as usize - 1,
+                        (w * (h - 1)) as usize,
+                        (w * h - 1) as usize,
+                    ] {
+                        assert_eq!(pixels[i] >> 24, 0);
+                    }
+                    assert!(pixels.iter().all(|p| (p & 255) <= p >> 24
+                        && ((p >> 8) & 255) <= p >> 24
+                        && ((p >> 16) & 255) <= p >> 24));
+                    if round == 0
+                        && scale == 1.25
+                        && let Some(dir) = std::env::var_os("ISLAND_PREVIEW_DIR")
+                    {
+                        std::fs::create_dir_all(&dir).unwrap();
+                        surface
+                            .save_preview(
+                                &std::path::PathBuf::from(dir).join(format!("system-{name}.bmp")),
+                                0xe9edf2,
+                            )
+                            .unwrap();
+                    }
+                }
+            }
+            // Windows may free a cached object of its own meanwhile: only growth is a leak.
+            let after = counts();
+            assert!(
+                after.0 <= baseline.0 && after.1 <= baseline.1,
+                "system redraw must not retain objects: {baseline:?} -> {after:?}"
+            );
+        }
+    }
+    #[test]
+    fn list_pages_and_banner_stay_inside_the_shape_at_all_scales() {
+        use island_core::{
+            modules::{Modules, Page},
+            notify::{Alert, Kind},
+        };
+        use island_ui::navigation::{Action, Feedback};
+        let _guard = crate::NATIVE_TEST_LOCK.lock().unwrap();
+        let preview = |surface: &Surface, name: &str| {
+            if let Some(dir) = std::env::var_os("ISLAND_PREVIEW_DIR") {
+                std::fs::create_dir_all(&dir).unwrap();
+                surface
+                    .save_preview(
+                        &std::path::PathBuf::from(dir).join(format!("{name}.bmp")),
+                        0xe9edf2,
+                    )
+                    .unwrap();
+            }
+        };
+        let bounded = |surface: &Surface| {
+            let (w, h) = surface.size();
+            // SAFETY: drawing flushed GDI; the DIB owns width*height pixels.
+            let pixels = unsafe { std::slice::from_raw_parts(surface.pixels, (w * h) as usize) };
+            assert_eq!(pixels[0] >> 24, 0);
+            assert_eq!(pixels[(w * h - 1) as usize] >> 24, 0);
+            assert!(pixels.iter().all(|p| (p & 255) <= p >> 24
+                && ((p >> 8) & 255) <= p >> 24
+                && ((p >> 16) & 255) <= p >> 24));
+        };
+        let locked = crate::navigation::ListContent {
+            header: "Protégé par Windows Hello".into(),
+            empty: Some("Vos fichiers sont masqués."),
+            locked: true,
+            labels: vec![(Action::Unlock, "Déverrouiller".into(), false)],
+        };
+        let files = crate::navigation::ListContent {
+            header: "Cliquez pour ouvrir · originaux intacts".into(),
+            empty: None,
+            locked: false,
+            labels: vec![
+                (Action::FilesAdd, "+ Ajouter".into(), false),
+                (
+                    Action::FilesOpen(0),
+                    "Rapport de synthèse.pdf".into(),
+                    false,
+                ),
+                (Action::FilesReveal(0), "Voir".into(), false),
+                (Action::FilesRemove(0), "✕".into(), false),
+                (
+                    Action::FilesOpen(1),
+                    "Ancien dossier (introuvable)".into(),
+                    true,
+                ),
+                (Action::FilesReveal(1), "Voir".into(), true),
+                (Action::FilesRemove(1), "✕".into(), false),
+                (Action::PreviousItems, "‹".into(), true),
+                (Action::NextItems, "›".into(), true),
+            ],
+        };
+        let empty = crate::navigation::ListContent {
+            header: "Gardés 30 minutes au plus".into(),
+            empty: Some("Copiez un texte (Ctrl+C) : il apparaîtra ici."),
+            locked: false,
+            labels: vec![(Action::ClipboardClear, "Vider".into(), true)],
+        };
+        let alert = Alert {
+            kind: Kind::TimerDone,
+            title: "Minuteur terminé".into(),
+            detail: "Pause courte".into(),
+        };
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let fonts = Typography::new(scale).unwrap();
+            let (w, h, r) = island_ui::dimensions(1.0, scale);
+            let mut surface = Surface::new(w, h).unwrap();
+            for (name, page, content, items) in [
+                ("files", Page::Files, &files, 2),
+                ("clipboard-empty", Page::Clipboard, &empty, 0),
+                ("files-locked", Page::Files, &locked, 0),
+            ] {
+                let modules = Modules {
+                    page,
+                    clipboard_enabled: true,
+                    ..Default::default()
+                };
+                let feedback = Feedback {
+                    items,
+                    locked: content.locked,
+                    ..Default::default()
+                };
+                surface.draw_shell(r, scale, false, &fonts).unwrap();
+                surface
+                    .draw_navigation(scale, &fonts, modules, &feedback, &Default::default())
+                    .unwrap();
+                surface.draw_list_content(scale, &fonts, content).unwrap();
+                bounded(&surface);
+                if scale == 1.25 {
+                    preview(&surface, name);
+                }
+            }
+            let mut banner =
+                Surface::new((300.0 * scale) as i32, (32.0 * scale).round() as i32).unwrap();
+            banner
+                .draw_banner(16.0 * scale, scale, &fonts, Some(&alert), false)
+                .unwrap();
+            bounded(&banner);
+            if scale == 1.25 {
+                preview(&banner, "banner");
+            }
+            if scale == 1.25 {
+                let mut screen = Surface::new(1280, 720).unwrap();
+                screen
+                    .draw_ambient(
+                        &crate::ambient_view::Content {
+                            title: "Titre d'exemple".into(),
+                            artist: "Artiste d'exemple".into(),
+                            art: Some(std::sync::Arc::new(island_core::media::Artwork {
+                                width: 2,
+                                height: 2,
+                                bgra: vec![
+                                    40, 90, 220, 255, 60, 140, 240, 255, 160, 60, 120, 255, 200,
+                                    90, 80, 255,
+                                ],
+                            })),
+                            time: "14:32".into(),
+                            date: "dim. 27 déc.".into(),
+                        },
+                        false,
+                    )
+                    .unwrap();
+                preview(&screen, "ambient");
+                let unlocked = Alert {
+                    kind: Kind::Unlocked,
+                    title: "Déverrouillé".into(),
+                    detail: String::new(),
+                };
+                for (name, locked) in [("unlock-1", true), ("unlock-2", false)] {
+                    let mut banner = Surface::new(375, 40).unwrap();
+                    banner
+                        .draw_banner(20.0, scale, &fonts, Some(&unlocked), locked)
+                        .unwrap();
+                    preview(&banner, name);
+                }
+            }
+            let cover = island_core::media::Artwork {
+                width: 2,
+                height: 2,
+                bgra: vec![
+                    40, 90, 220, 255, 60, 140, 240, 255, 160, 60, 120, 255, 200, 90, 80, 255,
+                ],
+            };
+            for (name, live) in [
+                (
+                    "compact-media",
+                    crate::live_view::Live::Media {
+                        title: "Un titre assez long pour être abrégé".into(),
+                        art: Some(std::sync::Arc::new(cover.clone())),
+                    },
+                ),
+                (
+                    "compact-timer",
+                    crate::live_view::Live::Timer {
+                        label: "Pause courte",
+                        time: "04:12".into(),
+                    },
+                ),
+                (
+                    "compact-clock",
+                    crate::live_view::Live::Clock("14:32  ·  dim. 27 déc.".into()),
+                ),
+            ] {
+                let (cw, ch, cr) = island_ui::dimensions(0.0, scale);
+                let mut compact = Surface::new(cw, ch).unwrap();
+                compact.draw_live(cr, scale, false, &fonts, &live).unwrap();
+                bounded(&compact);
+                if scale == 1.25 {
+                    preview(&compact, name);
+                }
             }
         }
     }

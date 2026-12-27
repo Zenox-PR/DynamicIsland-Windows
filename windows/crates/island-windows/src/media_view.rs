@@ -60,7 +60,9 @@ impl App {
                 )
             });
             if changed {
-                self.media_view.cover_start = animations_allowed().then(Instant::now);
+                self.media_view.cover_start = (animations_allowed()
+                    && self.settings.appearance.motion != island_core::appearance::Motion::Off)
+                    .then(Instant::now);
             }
             self.media_view.snapshot = snapshot;
             if let Some(popup) = &mut self.popover {
@@ -68,22 +70,21 @@ impl App {
             }
             self.media_view.busy = self.media_worker.as_ref().is_some_and(|w| w.busy());
             // Keep every visibility preference. Never expand or take focus for media.
-            if self.media_page()
-                && !self.hidden
-                && !self.concentrating()
-                && self.transition.expanded
-            {
+            if self.media_page() && !self.hidden && self.transition.expanded {
                 self.render_key = None;
+                self.frame()?;
+            } else if !self.transition.expanded && !self.hidden && self.surface.is_some() {
+                // The compact island shows what plays; its frame redraws only on a change.
                 self.frame()?;
             }
         }
         self.media_timer();
-        Ok(())
+        self.lock_sync()?;
+        self.ambient_sync()
     }
     pub(super) fn media_timer(&mut self) {
         let visible = self.media_page()
             && !self.hidden
-            && !self.concentrating()
             && self.transition.expanded
             && !self.transition.active();
         // Finite feedback animation only. No input polling or idle timer.
@@ -96,7 +97,6 @@ impl App {
         }
         let active = self.media_page()
             && !self.hidden
-            && !self.concentrating()
             && self.transition.expanded
             && !self.transition.active()
             && self.media_view.snapshot.active().is_some_and(|s| {
@@ -121,7 +121,7 @@ impl App {
     pub(super) fn media_tick(&mut self) -> io::Result<()> {
         let was_active = self.media_view.timer;
         self.media_timer();
-        if was_active && !self.hidden && !self.concentrating() && self.transition.expanded {
+        if was_active && !self.hidden && self.transition.expanded {
             self.render_key = None;
             self.frame()?;
         }
@@ -134,7 +134,7 @@ impl App {
         if !self.media_page() {
             return false;
         }
-        if !self.transition.expanded || self.transition.active() || self.concentrating() {
+        if !self.transition.expanded || self.transition.active() {
             return false;
         }
         let x = (lp as u16 as i16) as f64 / self.scale;
@@ -157,11 +157,7 @@ impl App {
         if !self.media_page() {
             return;
         }
-        if !self.transition.expanded
-            || self.transition.active()
-            || self.concentrating()
-            || self.hidden
-        {
+        if !self.transition.expanded || self.transition.active() || self.hidden {
             return;
         }
         let hit = lp.filter(|_| !navigation_hit).and_then(|lp| {
@@ -199,7 +195,7 @@ impl App {
     }
     pub(super) fn media_feedback_tick(&mut self) -> io::Result<()> {
         self.media_timer();
-        if !self.hidden && !self.concentrating() && self.transition.expanded {
+        if !self.hidden && self.transition.expanded {
             self.render_key = None;
             self.frame()?;
         }
@@ -230,7 +226,7 @@ impl App {
         if !self.media_page() {
             return false;
         }
-        if !self.transition.expanded || self.transition.active() || self.concentrating() {
+        if !self.transition.expanded || self.transition.active() {
             return false;
         }
         if matches!(key, VK_RETURN | VK_SPACE)
@@ -322,10 +318,10 @@ mod tests {
             app.transition.sample(1.0);
             app.media_timer();
             assert!(app.media_view.timer);
-            app.visibility.presentation = Presentation::Concentration;
+            app.hidden = true;
             app.media_timer();
             assert!(!app.media_view.timer);
-            app.visibility.presentation = Presentation::Normal;
+            app.hidden = false;
             app.media_timer();
             assert!(app.media_view.timer);
             app.settings.modules.page = island_core::modules::Page::Home;

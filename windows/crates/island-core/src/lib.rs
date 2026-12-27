@@ -1,15 +1,24 @@
 //! Pure state and geometry; no operating system dependencies.
+pub mod appearance;
+pub mod clipboard;
+pub mod dwell;
 pub mod launcher;
+pub mod lock;
 pub mod media;
 pub mod modules;
+pub mod notify;
 pub mod placement;
 pub mod selector;
+pub mod shelf;
 pub mod system;
 pub mod timer;
 pub mod visibility;
 
-pub const OPEN_DURATION: f64 = 0.22;
+pub const OPEN_DURATION: f64 = 0.30;
 pub const CLOSE_DURATION: f64 = 0.18;
+
+/// Strength of the overshoot when opening.
+const SPRING: f64 = 0.9;
 
 #[derive(Debug, Default)]
 pub struct Transition {
@@ -18,6 +27,11 @@ pub struct Transition {
     start: f64,
     duration: f64,
     value: f64,
+    /// The current movement has not reached its deadline. An opening crosses its target
+    /// before it settles, so the value alone cannot tell.
+    running: bool,
+    /// User preference for shorter motion; the state machine is otherwise unchanged.
+    pub fast: bool,
 }
 
 impl Transition {
@@ -27,9 +41,17 @@ impl Transition {
         } else {
             1.0
         };
-        let smooth = t * t * (3.0 - 2.0 * t);
+        // Opening is a spring that goes about 3 % past its size and comes back; closing
+        // eases out without bouncing.
+        let smooth = if self.expanded {
+            let back = t - 1.0;
+            1.0 + (SPRING + 1.0) * back.powi(3) + SPRING * back.powi(2)
+        } else {
+            1.0 - (1.0 - t).powi(3)
+        };
         let target = if self.expanded { 1.0 } else { 0.0 };
-        self.value = self.from + (target - self.from) * smooth;
+        self.value = (self.from + (target - self.from) * smooth).max(0.0);
+        self.running = t < 1.0;
         self.value
     }
 
@@ -47,16 +69,18 @@ impl Transition {
         } else {
             CLOSE_DURATION
         };
-        self.duration = full_duration * (target - self.from).abs();
+        let pace = if self.fast { 0.6 } else { 1.0 };
+        self.duration = full_duration * pace * (target - self.from).abs();
         if !animate {
             self.duration = 0.0;
             self.from = target;
             self.value = self.from;
         }
+        self.running = self.duration > 0.0;
     }
 
     pub fn active(&self) -> bool {
-        (self.value - if self.expanded { 1.0 } else { 0.0 }).abs() > 0.00001
+        self.running
     }
 }
 
@@ -142,17 +166,21 @@ mod tests {
             let before = t.sample(now);
             t.set(step % 2 == 0, now, true);
             assert!((before - t.sample(now)).abs() < 1e-12);
-            assert!((0.0..=1.0).contains(&before));
+            assert!((0.0..=1.05).contains(&before));
         }
         assert_eq!(t.sample(2.0), 0.0);
         assert!(!t.active());
     }
 
     #[test]
-    fn full_motion_uses_the_two_deadlines_without_overshoot() {
+    fn opening_springs_past_its_size_then_both_ways_settle_on_time() {
         let mut t = Transition::default();
         t.set(true, 0.0, true);
-        assert!(t.sample(OPEN_DURATION - 0.001) < 1.0);
+        let peak = (1..100)
+            .map(|step| t.sample(OPEN_DURATION * f64::from(step) / 100.0))
+            .fold(0.0, f64::max);
+        assert!(peak > 1.01 && peak < 1.05, "{peak}");
+        assert!(t.active());
         assert_eq!(t.sample(OPEN_DURATION), 1.0);
         t.set(false, 1.0, true);
         assert!(t.sample(1.0 + CLOSE_DURATION - 0.001) > 0.0);

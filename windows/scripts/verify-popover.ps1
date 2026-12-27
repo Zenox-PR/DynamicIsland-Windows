@@ -102,14 +102,7 @@ try {
  Start-Sleep -Milliseconds 700
  $f=[PopChecks]::Own('IslandTestFixture',$fixture.Id)
  Check 'Deactivation closes popup without reclaiming foreground' ((Pop) -eq [IntPtr]::Zero -and [PopChecks]::GetForegroundWindow() -eq $f)
- Command 10;Command 9
- Check 'Concentration closes popup' ((Pop) -eq [IntPtr]::Zero)
- Command 10;$pop=Pop
- Check 'Explicit selector available in concentration' ($pop -ne [IntPtr]::Zero)
- [PopChecks]::Send($pop,0x100,0x1b);Pause
- $r=[PopChecks]::Bounds($h);$scale=[PopChecks]::GetDpiForWindow($h)/96.0
- Check 'Escape preserves concentration line' (($r.Bottom-$r.Top) -eq [math]::Round(4*$scale))
- Command 9;Command 10;Command 6
+ Command 10;Command 6
  Check 'Manual hide closes popup' ((Pop) -eq [IntPtr]::Zero -and -not [PopChecks]::IsWindowVisible($h))
  Command 5;Command 10;$pop=Pop
  [PopChecks]::Send($pop,0x7e);Pause
@@ -145,9 +138,6 @@ try {
   Command 13;Command 12;Command 10
   Check 'Module reenabled and selector available' ((Pop) -ne [IntPtr]::Zero)
   [PopChecks]::Send((Pop),0x100,0x1b);Pause
-  Command 9;Command 11
-  $r=[PopChecks]::Bounds($h)
-  Check 'Page choice preserves concentration priority' (($r.Bottom-$r.Top) -eq [math]::Round(4*$dpi))
   Command 6;Command 12
   Check 'Page choice preserves manual hide' (-not [PopChecks]::IsWindowVisible($h))
   Command 5
@@ -172,13 +162,11 @@ try {
   Check 'Pomodoro work session starts' ((LastTimer) -match 'TimerPrimary.*Work.*Running')
   Command 1
   if($MeasureSeconds -gt 0){Collect 'timer-compact' 172 32 $false}
-  Command 9
-  if($MeasureSeconds -gt 0){Collect 'timer-concentration' 96 4 $false}
-  Command 9;Command 14
+  Command 14
   if($MeasureSeconds -gt 0){Collect 'timer-expanded' 384 168 $false}
   # The full 25-minute work session must still be running after presentation changes.
   TimerClick 75 137
-  Check 'Work continued compact and concentration, then paused' ((LastTimer) -match 'TimerPrimary.*Work.*Paused')
+  Check 'Work continued compact, then paused' ((LastTimer) -match 'TimerPrimary.*Work.*Paused')
   Command 15
   Check 'Disabled timer falls back to Home' ((Get-Content $env:ISLAND_SETTINGS_PATH -Raw) -match 'active_page=home')
   Command 14
@@ -213,9 +201,7 @@ try {
  if($ResourceCycles -gt 0){Check "GDI and USER stable after $ResourceCycles cycles and settling" ($before.Gdi -eq $after.Gdi -and $before.User -eq $after.User) "$($before.Gdi)/$($before.User) -> $($after.Gdi)/$($after.User)"}
  if($MeasureSeconds -gt 0 -and -not $Navigation -and -not $Timers){
   Collect 'compact' 172 32 $false
-  Command 9
-  Collect 'concentration' 96 4 $false
-  Command 9;Command 1;Command 10
+  Command 1;Command 10
   Collect 'expanded-popover' 384 168 $true
  }
  Command 2

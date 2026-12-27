@@ -12,3 +12,5 @@ island-ui = { path = "../island-ui" }
 
 [dev-dependencies]
 windows = { workspace = true, features = ["Media_Playback"] }
+# Private window station for the clipboard test: the user's clipboard is never touched.
+windows-sys = { workspace = true, features = ["Win32_System_StationsAndDesktops"] }

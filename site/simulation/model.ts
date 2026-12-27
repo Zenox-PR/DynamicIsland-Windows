@@ -15,8 +15,8 @@ export class Transition {
   }
   active() { return Math.abs(this.value-Number(this.expanded))>0.00001; }
 }
-export function visible(manual: boolean, fullscreen: boolean, concentration: boolean) {
-  return manual || fullscreen ? 'hidden' : concentration ? 'concentration' : 'normal';
+export function visible(manual: boolean, fullscreen: boolean) {
+  return manual || fullscreen ? 'hidden' : 'normal';
 }
 export function boundedPosition(x: number,y: number,w: number,h: number,iw=384,ih=168) {
   return {x:Math.max(iw/2,Math.min(w-iw/2,x)),y:Math.max(8,Math.min(h-ih-52,y))};
@@ -49,3 +49,18 @@ export class Countdown {
   label(){return this.state==='running'?'Pause':this.state==='paused'?'Reprendre':this.state==='finished'?(this.phase==='work'?(this.completed===4?'Pause longue':'Pause courte'):this.phase==='countdown'?'Recommencer':'Travail suivant'):'Démarrer';}
 }
 export function clock(ms:number) {const s=Math.ceil(Math.max(0,ms)/1000);return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;}
+// Port of `island-core/src/dwell.rs`: a resting pointer opens, a press does not.
+export type DwellTimer = 'start'|'stop'|'keep';
+export class Dwell {
+  private state: 'away'|'resting'|'spent' = 'away';
+  private from: [number, number] = [0, 0];
+  pointer(inside: boolean, at: [number, number], pressed: boolean, slack: number): DwellTimer {
+    if (!inside) { const was = this.state; this.state = 'away'; return was === 'away' ? 'keep' : 'stop'; }
+    if (pressed) { this.state = 'spent'; return 'stop'; }
+    if (this.state === 'spent') return 'keep';
+    if (this.state === 'resting' && Math.abs(this.from[0]-at[0]) <= slack && Math.abs(this.from[1]-at[1]) <= slack) return 'keep';
+    this.state = 'resting'; this.from = at; return 'start';
+  }
+  fire() { const due = this.state === 'resting'; if (due) this.state = 'spent'; return due; }
+  collapsed(underPointer: boolean) { this.state = underPointer ? 'spent' : 'away'; }
+}

@@ -132,12 +132,22 @@ impl Drop for Worker {
 fn load(path: &Path) -> io::Result<Catalog> {
     let file = match std::fs::File::open(path) {
         Ok(f) => f,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Catalog::default()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(first_catalog()),
         Err(e) => return Err(e),
     };
     let mut text = String::new();
     file.take(MAX_FILE as u64 + 1).read_to_string(&mut text)?;
     Catalog::parse(&text).map_err(io::Error::other)
+}
+/// First run: only propose what this PC can actually open. Nothing is written until the
+/// user changes a shortcut, so an application installed later still appears.
+fn first_catalog() -> Catalog {
+    let mut catalog = Catalog::default();
+    catalog.entries.retain(|entry| resolve(entry).is_ok());
+    for (index, entry) in catalog.entries.iter_mut().enumerate() {
+        entry.favorite = index < 3;
+    }
+    catalog
 }
 fn save(path: &Path, catalog: &Catalog) -> io::Result<()> {
     catalog.validate().map_err(io::Error::other)?;
@@ -358,6 +368,16 @@ mod tests {
         script.target = r"C:\test.ps1".into();
         assert!(resolve(&script).is_err());
         assert!(local_existing(r"\\server\share", true).is_err());
+    }
+    #[test]
+    fn a_first_run_only_proposes_what_this_pc_can_open() {
+        let catalog = first_catalog();
+        catalog.validate().unwrap();
+        assert!(catalog.entries.iter().all(|e| resolve(e).is_ok()));
+        for present in ["https://github.com", "explorer", "powershell"] {
+            assert!(catalog.entries.iter().any(|e| e.target == present));
+        }
+        assert_eq!(catalog.entries.iter().filter(|e| e.favorite).count(), 3);
     }
     #[test]
     fn catalog_atomic_roundtrip_and_invalid_file_preserved() {

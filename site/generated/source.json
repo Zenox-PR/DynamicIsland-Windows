@@ -2,29 +2,29 @@
   {
     "id": "transition",
     "file": "windows/crates/island-core/src/lib.rs",
-    "line": 24,
-    "code": "    pub fn sample(&mut self, now: f64) -> f64 {\n        let t = if self.duration > 0.0 {\n            ((now - self.start) / self.duration).clamp(0.0, 1.0)\n        } else {\n            1.0\n        };\n        let smooth = t * t * (3.0 - 2.0 * t);\n        let target = if self.expanded { 1.0 } else { 0.0 };\n        self.value = self.from + (target - self.from) * smooth;\n        self.value\n    }\n\n    pub fn set(&mut self, expanded: bool, now: f64, animate: bool) {\n        self.sample(now);\n        if animate && self.expanded == expanded {\n            return; // Repeated close requests must not restart an in-flight animation.\n        }\n        self.from = self.value;\n        self.start = now;\n        self.expanded = expanded;\n        let target = if expanded { 1.0 } else { 0.0 };\n        let full_duration = if expanded {\n            OPEN_DURATION\n        } else {\n            CLOSE_DURATION\n        };\n        self.duration = full_duration * (target - self.from).abs();\n        if !animate {\n            self.duration = 0.0;\n            self.from = target;\n            self.value = self.from;\n        }\n    }",
+    "line": 38,
+    "code": "    pub fn sample(&mut self, now: f64) -> f64 {\n        let t = if self.duration > 0.0 {\n            ((now - self.start) / self.duration).clamp(0.0, 1.0)\n        } else {\n            1.0\n        };\n        // Opening is a spring that goes about 3 % past its size and comes back; closing\n        // eases out without bouncing.\n        let smooth = if self.expanded {\n            let back = t - 1.0;\n            1.0 + (SPRING + 1.0) * back.powi(3) + SPRING * back.powi(2)\n        } else {\n            1.0 - (1.0 - t).powi(3)\n        };\n        let target = if self.expanded { 1.0 } else { 0.0 };\n        self.value = (self.from + (target - self.from) * smooth).max(0.0);\n        self.running = t < 1.0;\n        self.value\n    }\n\n    pub fn set(&mut self, expanded: bool, now: f64, animate: bool) {\n        self.sample(now);\n        if animate && self.expanded == expanded {\n            return; // Repeated close requests must not restart an in-flight animation.\n        }\n        self.from = self.value;\n        self.start = now;\n        self.expanded = expanded;\n        let target = if expanded { 1.0 } else { 0.0 };\n        let full_duration = if expanded {\n            OPEN_DURATION\n        } else {\n            CLOSE_DURATION\n        };\n        let pace = if self.fast { 0.6 } else { 1.0 };\n        self.duration = full_duration * pace * (target - self.from).abs();\n        if !animate {\n            self.duration = 0.0;\n            self.from = target;\n            self.value = self.from;\n        }\n        self.running = self.duration > 0.0;\n    }",
     "title": "Ouvrir et replier",
     "description": "Une interpolation smoothstep, 220 ms à l’ouverture et 180 ms à la fermeture. Une inversion repart de la position courante.",
-    "sha256": "5638d1971d58c56c48beb7f2e300dfe95f13bb002bbcbefc4a31d7ab2b0d7b24"
+    "sha256": "24e2b74dabe0d11213a4534871be5e3eb2b930a72b473556e8cf66128ced197f"
   },
   {
-    "id": "concentration",
-    "file": "windows/crates/island-windows/src/concentration.rs",
-    "line": 9,
-    "code": "    pub(super) fn set_concentration(&mut self, enabled: bool) -> io::Result<()> {\n        if enabled == self.concentrating() {\n            return Ok(());\n        }\n        self.close_popover(false);\n        // Restore any in-flight drag's original placement before changing presentation.\n        self.finish_move(false)?;\n        self.move_armed = false;\n        self.suppress_release = true;\n        self.release_keyboard_focus(true);\n        // This mode switch is immediate. In-flight/queued animation ticks cannot reopen it.\n        self.transition.set(false, self.time(), false);\n        // SAFETY: all operations target this UI thread's own HWND/capture/hook only.\n        unsafe {\n            if GetFocus() == self.hwnd {\n                SetFocus(null_mut());\n            }\n            self.focused = false;\n            KillTimer(self.hwnd, FRAME);\n            if GetCapture() == self.hwnd && ReleaseCapture() == 0 {\n                return Err(io::Error::last_os_error());\n            }\n            if !self.mouse.is_null() {\n                if UnhookWindowsHookEx(self.mouse) == 0 {\n                    return Err(io::Error::last_os_error());\n                }\n                self.mouse = null_mut();\n            }\n            // SAFETY: UI-thread-owned live HWND, preserve every other extended style.\n            // Layered + TRANSPARENT routes input to windows in other processes as well.\n            SetLastError(0);\n            let old = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);\n            if old == 0 && GetLastError() != 0 {\n                return Err(io::Error::last_os_error());\n            }\n            let new = if enabled {\n                old | WS_EX_TRANSPARENT as isize\n            } else {\n                old & !(WS_EX_TRANSPARENT as isize)\n            };\n            SetLastError(0);\n            if SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, new) == 0 && GetLastError() != 0 {\n                return Err(io::Error::last_os_error());\n            }\n            if SetWindowPos(\n                self.hwnd,\n                null_mut(),\n                0,\n                0,\n                0,\n                0,\n                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,\n            ) == 0\n            {\n                return Err(io::Error::last_os_error());\n            }\n        }\n        self.visibility.presentation = if enabled {\n            Presentation::Concentration\n        } else {\n            Presentation::Normal\n        };\n        self.render_key = None;\n        self.frame()\n    }",
-    "title": "Passer en concentration",
-    "description": "Le panneau se replie immédiatement, libère le geste et le focus, puis devient traversant aux clics. Dans cette démo, seuls les éléments du bureau virtuel reçoivent ces clics.",
-    "sha256": "0e4e0d9e7df70fea11040e607ce51b5e68eadac7a494b17e05371bdd7b55401e"
+    "id": "clickthrough",
+    "file": "windows/crates/island-core/src/dwell.rs",
+    "line": 26,
+    "code": "    pub fn pointer(&mut self, inside: bool, at: [i32; 2], pressed: bool, slack: i32) -> Timer {\n        let (state, timer) = match self.0 {\n            State::Away if !inside => (State::Away, Timer::Keep),\n            _ if !inside => (State::Away, Timer::Stop),\n            _ if pressed => (State::Spent, Timer::Stop),\n            State::Spent => (State::Spent, Timer::Keep),\n            State::Resting(from)\n                if (from[0] - at[0]).abs() <= slack && (from[1] - at[1]).abs() <= slack =>\n            {\n                (State::Resting(from), Timer::Keep)\n            }\n            _ => (State::Resting(at), Timer::Start),\n        };\n        self.0 = state;\n        timer\n    }",
+    "title": "Cliquer à travers",
+    "description": "L’encoche repliée ne reçoit aucun clic. Seule une souris immobile l’ouvre ; après un clic à cet endroit, elle attend que la souris reparte.",
+    "sha256": "55b46d0283c7f86b315ca3fc2da95a39f0f89efb5bd3758bf0a6ce552e769e07"
   },
   {
     "id": "visibility",
     "file": "windows/crates/island-core/src/visibility.rs",
-    "line": 24,
-    "code": "    pub fn hidden(&self) -> bool {\n        self.manual || self.fullscreen\n    }\n\n    pub fn form(&self) -> VisibleForm {\n        if self.hidden() {\n            VisibleForm::Hidden\n        } else {\n            match self.presentation {\n                Presentation::Normal => VisibleForm::Normal,\n                Presentation::Concentration => VisibleForm::Concentration,\n            }\n        }\n    }\n\n    pub fn restore_normal(&mut self) {\n        self.manual = false;\n        self.presentation = Presentation::Normal;\n        // Fullscreen is controlled only by the environment, never by a restore action.\n    }",
+    "line": 9,
+    "code": "    pub fn hidden(&self) -> bool {\n        self.manual || self.fullscreen\n    }\n\n    pub fn restore_normal(&mut self) {\n        self.manual = false;\n        // Fullscreen is controlled only by the environment, never by a restore action.\n    }",
     "title": "Masquer et restaurer",
-    "description": "Les causes de masquage sont indépendantes du mode visuel. Le plein écran reste prioritaire sur une restauration manuelle.",
-    "sha256": "cb822f51c06c4befc7ee924bd9d49e6aca627c411d8dad0470e02949e93b2cd7"
+    "description": "Le masquage demandé et le plein écran sont deux causes indépendantes ; le plein écran reste prioritaire sur une restauration manuelle.",
+    "sha256": "73e07d15ad0cacbdb1fbaabb95449cc147777665cde7ef37c5aa64faa9cd0db5"
   },
   {
     "id": "placement",
@@ -33,7 +33,7 @@
     "code": "    pub fn update(&mut self, point: [i32; 2], threshold: [i32; 2]) -> Option<[i32; 2]> {\n        let delta = [point[0] - self.start[0], point[1] - self.start[1]];\n        self.moved |= delta[0].abs() >= threshold[0] || delta[1].abs() >= threshold[1];\n        self.moved\n            .then_some([self.anchor[0] + delta[0], self.anchor[1] + delta[1]])\n    }",
     "title": "Déplacer l’encoche",
     "description": "Le geste doit dépasser un seuil. Le relâchement valide la position ; Échap annule. Le navigateur conserve le déplacement dans les limites de la scène.",
-    "sha256": "e97503fd1a795698514020b7f7b22e7b79b8913e3ce40022764fd8e4d22fa8ef"
+    "sha256": "2745cff562383cd773dac82a7be16254198da2fa2b70f307cae438ac3e929b80"
   },
   {
     "id": "media",
@@ -51,16 +51,16 @@
     "code": "pub fn select(\n    sessions: &[Session],\n    manual: Option<u64>,\n    current: Option<u64>,\n    previous: Option<u64>,\n) -> Option<u64> {\n    let exists = |id: Option<u64>| id.filter(|id| sessions.iter().any(|s| s.id == *id));\n    let playing = |id: Option<u64>| {\n        id.filter(|id| {\n            sessions\n                .iter()\n                .any(|s| s.id == *id && s.playback == Playback::Playing)\n        })\n    };\n    exists(manual)\n        .or_else(|| playing(current))\n        .or_else(|| playing(previous))\n        .or_else(|| {\n            sessions\n                .iter()\n                .find(|s| s.playback == Playback::Playing)\n                .map(|s| s.id)\n        })\n        .or_else(|| exists(current))\n        .or_else(|| exists(previous))\n        .or_else(|| sessions.first().map(|s| s.id))\n}",
     "title": "Choisir une session",
     "description": "La sélection native suit les sessions réellement exposées par GSMTC. Un lecteur absent de Windows ne peut pas être inventé par l’application.",
-    "sha256": "1c1419ec8d8cce5907ee597ca38a03312a18b40e6cedc165b7e1bb97ad4183a9"
+    "sha256": "d33377c3ccf09599d63848c463a12d2e299230a0fbae8b1fb3f90b5605ba4b73"
   },
   {
     "id": "modules",
     "file": "windows/crates/island-core/src/modules.rs",
-    "line": 52,
-    "code": "    pub fn navigate(&mut self, page: Page) -> bool {\n        if (page == Page::Media && !self.media_enabled)\n            || (page == Page::Timer && !self.timer_enabled)\n            || (page == Page::Launcher && !self.launcher_enabled)\n        {\n            return false;\n        }\n        let changed = self.page != page;\n        self.page = page;\n        changed\n    }\n    pub fn set_enabled(&mut self, id: ModuleId, enabled: bool) {\n        match id {\n            ModuleId::Media => self.media_enabled = enabled,\n            ModuleId::Timer => self.timer_enabled = enabled,\n            ModuleId::Launcher => self.launcher_enabled = enabled,\n        }\n        if (!self.media_enabled && self.page == Page::Media)\n            || (!self.timer_enabled && self.page == Page::Timer)\n            || (!self.launcher_enabled && self.page == Page::Launcher)\n        {\n            self.page = Page::Home;\n        }\n    }",
+    "line": 104,
+    "code": "    pub fn navigate(&mut self, page: Page) -> bool {\n        if !self.available(page) {\n            return false;\n        }\n        let changed = self.page != page;\n        self.page = page;\n        changed\n    }\n    pub fn set_enabled(&mut self, id: ModuleId, enabled: bool) {\n        match id {\n            ModuleId::Media => self.media_enabled = enabled,\n            ModuleId::Timer => self.timer_enabled = enabled,\n            ModuleId::Launcher => self.launcher_enabled = enabled,\n            ModuleId::System => self.system_enabled = enabled,\n            ModuleId::Clipboard => self.clipboard_enabled = enabled,\n            ModuleId::Files => self.files_enabled = enabled,\n        }\n        self.normalize();\n    }",
     "title": "Changer de module",
     "description": "La navigation refuse une page désactivée ; la désactivation de la page active revient à l’accueil.",
-    "sha256": "33c168c64d3156328f16d24f5520542b841111fe4576a56189e9be829320d1b2"
+    "sha256": "96dc85d2d0e422372d266167ff747f04b94260f477b4a25462b73b91396cc11e"
   },
   {
     "id": "timer",
@@ -83,10 +83,10 @@
   {
     "id": "render",
     "file": "windows/crates/island-ui/src/lib.rs",
-    "line": 55,
-    "code": "pub fn dimensions(progress: f64, scale: f64) -> (i32, i32, f64) {\n    let p = progress.clamp(0.0, 1.0);\n    (\n        ((COMPACT.0 as f64 + (EXPANDED.0 - COMPACT.0) as f64 * p) * scale).round() as i32,\n        ((COMPACT.1 as f64 + (EXPANDED.1 - COMPACT.1) as f64 * p) * scale).round() as i32,\n        (16.0 + 10.0 * p) * scale,\n    )\n}",
+    "line": 25,
+    "code": "pub fn dimensions(progress: f64, scale: f64) -> (i32, i32, f64) {\n    let p = progress.clamp(0.0, 1.08); // the opening spring goes slightly past\n    (\n        ((COMPACT.0 as f64 + (EXPANDED.0 - COMPACT.0) as f64 * p) * scale).round() as i32,\n        ((COMPACT.1 as f64 + (EXPANDED.1 - COMPACT.1) as f64 * p) * scale).round() as i32,\n        (16.0 + 14.0 * p) * scale,\n    )\n}",
     "title": "Dessiner la forme",
     "description": "La largeur, la hauteur et le rayon suivent la même progression. Compact : 172 × 32 DIP ; déplié : 384 × 168 DIP.",
-    "sha256": "2310fc65b5d839c0a58c549b7e53e3d275b0014ad08e79b1b60421440c55e60a"
+    "sha256": "3aa9977704dca403dc27c7b660d0073550eb6ac1f5b123e732ea0c73e01c6935"
   }
 ]

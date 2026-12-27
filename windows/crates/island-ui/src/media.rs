@@ -39,7 +39,8 @@ pub fn rect(action: Action) -> [i32; 4] {
         Action::Previous => [132, 124, 168, 160],
         Action::PlayPause => [174, 124, 210, 160],
         Action::Next => [216, 124, 252, 160],
-        Action::Sessions => [254, 9, 360, 33],
+        // Under the progress bar, clear of the tab bar at the top.
+        Action::Sessions => [262, 132, 360, 156],
     }
 }
 pub fn hit(x: f64, y: f64) -> Option<Action> {
@@ -73,7 +74,7 @@ pub fn text_rect(index: usize, scale: f64) -> TextRect {
     let r = match index {
         0 => [90, 43, 360, 67],
         1 => [90, 69, 360, 89],
-        2 => [254, 11, 345, 29],
+        2 => [258, 135, 346, 153],
         3 => [24, 114, 360, 129],
         _ => [24, 160, 360, 168],
     };
@@ -107,49 +108,41 @@ pub fn paint(
             if distance(dx, dy, 52.0, 52.0, 10.0) > 0.0 {
                 continue;
             }
-            let mut color = if (dx - 26.0).abs() < 2.0 && (dy - 26.0).abs() < 12.0 {
+            let color = if (dx - 26.0).abs() < 2.0 && (dy - 26.0).abs() < 12.0 {
                 0x63656d
             } else {
                 0x22242a
             };
-            if let Some(art) = session.artwork.as_ref().filter(|a| a.valid()) {
-                let ratio = 52.0 / art.width.max(art.height) as f64;
-                let (aw, ah) = (art.width as f64 * ratio, art.height as f64 * ratio);
-                let (ax, ay) = (
-                    (dx - (52.0 - aw) / 2.0) / ratio,
-                    (dy - (52.0 - ah) / 2.0) / ratio,
-                );
-                if ax >= 0.0 && ay >= 0.0 && ax < art.width as f64 && ay < art.height as f64 {
-                    let i = (ay as u32 * art.width + ax as u32) as usize * 4;
-                    let p = &art.bgra[i..i + 4];
-                    let inv = 255 - p[3] as u32;
-                    let b = (p[0] as u32 + 0x2a * inv / 255).min(255);
-                    let g = (p[1] as u32 + 0x24 * inv / 255).min(255);
-                    let r = (p[2] as u32 + 0x22 * inv / 255).min(255);
-                    color = mix(color, r << 16 | g << 8 | b, feedback.cover_mix);
-                }
-            }
             dot(x, y, color);
         }
+    }
+    if let Some(art) = session.artwork.as_ref() {
+        // The placeholder stays underneath: it shows through while the cover fades in.
+        crate::live::thumbnail(
+            pixels,
+            size,
+            [24.0, 44.0, 76.0, 96.0].map(|n| n * scale),
+            10.0 * scale,
+            art,
+            feedback.cover_mix,
+        );
     }
     if let Some(position) = position
         && let Some(t) = &session.timeline
     {
         let fraction = (position / t.duration).clamp(0.0, 1.0);
-        for y in (108.0 * scale).round() as i32..(110.0 * scale).round() as i32 {
-            for x in (24.0 * scale).round() as i32..(360.0 * scale).round() as i32 {
-                dot(
-                    x,
-                    y,
-                    if (x as f64) < (24.0 + 336.0 * fraction) * scale {
-                        0xb9bcc5
-                    } else {
-                        0x34363d
-                    },
-                );
-            }
+        let bar = |right: f64| [24.0, 106.0, right, 111.0].map(|n| n * scale);
+        crate::theme::rounded(pixels, size, bar(360.0), 2.5 * scale, 0x3a3a3c);
+        if fraction > 0.0 {
+            let right = (24.0 + 336.0 * fraction).max(29.0);
+            crate::theme::rounded(pixels, size, bar(right), 2.5 * scale, 0xe5e5ea);
         }
     }
+    let mut dot = |x: i32, y: i32, color: u32| {
+        if x >= 0 && x < w && y >= 0 && y < h {
+            pixels[(y * w + x) as usize] = 0xff000000 | color;
+        }
+    };
     for action in ACTIONS.into_iter().filter(|a| *a != Action::Sessions) {
         let r = rect(action);
         let enabled = command(action, session).is_some() && !busy;
@@ -169,8 +162,6 @@ pub fn paint(
                             crate::theme::PRESSED
                         } else if feedback.hover == Some(action) {
                             mix(BACKGROUND, crate::theme::HOVER, feedback.hover_mix)
-                        } else if action == Action::PlayPause {
-                            0x202228
                         } else {
                             BACKGROUND
                         },
@@ -195,15 +186,15 @@ pub fn paint(
     // Discrete selector affordance, with no animated equalizer.
     if feedback.focus == Some(Action::Sessions) || feedback.hover == Some(Action::Sessions) {
         // Keyboard focus remains visible when Tab reaches the session selector.
-        for x in (254.0 * scale).round() as i32..(360.0 * scale).round() as i32 {
-            dot(x, (32.0 * scale).round() as i32, 0x9a9da8);
+        for x in (262.0 * scale).round() as i32..(360.0 * scale).round() as i32 {
+            dot(x, (155.0 * scale).round() as i32, 0x9a9da8);
         }
     }
     for step in 0..5 {
         for side in [-1, 1] {
             dot(
                 ((354 + side * step) as f64 * scale).round() as i32,
-                ((21 - step) as f64 * scale).round() as i32,
+                ((146 - step) as f64 * scale).round() as i32,
                 mix(BACKGROUND, 0xa5a7af, 1.0),
             );
         }

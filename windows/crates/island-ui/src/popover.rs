@@ -90,7 +90,7 @@ pub fn paint(
                         (y + 2.0) * scale,
                     ],
                     scale,
-                    theme::ACCENT,
+                    theme::accent(),
                 );
             }
         }

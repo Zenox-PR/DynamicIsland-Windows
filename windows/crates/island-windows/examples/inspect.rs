@@ -79,7 +79,6 @@ fn main() {
                     "hide" => 6,
                     "reset" => 7,
                     "move" => 8,
-                    "concentration" => 9,
                     _ => continue,
                 };
                 PostMessageW(hwnd, WM_COMMAND, command, 0);

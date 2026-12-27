@@ -2,7 +2,7 @@
 
 **Adresse publique : https://zenox-pr.github.io/DynamicIsland-Windows/**
 
-GitHub Pages sert l'export statique de la branche `gh-pages`, dossier racine. Pour le reconstruire dans PowerShell : `$env:NEXT_PUBLIC_BASE_PATH='/DynamicIsland-Windows'; npm run build`. Copier uniquement le contenu de `out/` vers la branche de déploiement, avec un fichier `.nojekyll` à sa racine. La branche `main` conserve les sources ; un changement de sources ne déploie pas automatiquement une nouvelle version. Pour un build local à la racine, enlever cette variable d'environnement avant de compiler.
+GitHub Pages sert l'export statique de la branche `gh-pages`, dossier racine. Pour le reconstruire dans PowerShell : `$env:NEXT_PUBLIC_BASE_PATH='/DynamicIsland-Windows'; npm run build`. Placer d'abord les fichiers produits par `windows/scripts/package.ps1` dans `public/downloads/` (le script le fait). Copier uniquement le contenu de `out/` vers la branche de déploiement, avec un fichier `.nojekyll` à sa racine. La branche `main` conserve les sources ; un changement de sources ne déploie pas automatiquement une nouvelle version. Pour un build local à la racine, enlever cette variable d'environnement avant de compiler.
 
 [Accueil du dépôt](../README.md) · [Application Windows](../windows/README.md)
 
@@ -37,7 +37,7 @@ Le build produit `out/`, prêt pour un hébergement statique. Le serveur preview
 | `/code/` | Extraits Rust, lignes, coloration et copie |
 | `/histoire/` | Chronologie et limites connues |
 
-Les sources Rust sont lues dans `../windows/crates/` par `scripts/extract.mjs`, sur liste blanche. Les dix extraits générés incluent leur numéro de ligne et empreinte SHA-256. Cloner le dépôt entier, pas seulement le dossier site, pour régénérer les extraits. Ne jamais servir la racine du dépôt comme un dossier public.
+Les sources Rust sont lues dans `../windows/crates/` par `scripts/extract.mjs`, sur liste blanche. Les extraits générés incluent leur numéro de ligne et empreinte SHA-256. Cloner le dépôt entier, pas seulement le dossier site, pour régénérer les extraits. Ne jamais servir la racine du dépôt comme un dossier public.
 
 ## Tests
 

@@ -18,25 +18,25 @@ pub fn icon(pixels: &mut [u32], size: (i32, i32), scale: f64, x: f64, y: f64, ki
     };
     match kind {
         Kind::Folder => {
-            shape([0.0, 1.0, 7.0, 5.0], 1.0, theme::ACCENT);
-            shape([0.0, 4.0, 16.0, 14.0], 2.0, theme::ACCENT);
+            shape([0.0, 1.0, 7.0, 5.0], 1.0, theme::accent());
+            shape([0.0, 4.0, 16.0, 14.0], 2.0, theme::accent());
             shape([2.0, 6.0, 14.0, 12.0], 1.0, theme::SURFACE);
         }
         Kind::Https => {
-            shape([0.0, 0.0, 16.0, 16.0], 8.0, theme::ACCENT);
+            shape([0.0, 0.0, 16.0, 16.0], 8.0, theme::accent());
             shape([1.5, 1.5, 14.5, 14.5], 6.5, theme::SURFACE);
-            shape([7.0, 0.0, 9.0, 16.0], 1.0, theme::ACCENT);
-            shape([0.0, 7.0, 16.0, 9.0], 1.0, theme::ACCENT);
+            shape([7.0, 0.0, 9.0, 16.0], 1.0, theme::accent());
+            shape([0.0, 7.0, 16.0, 9.0], 1.0, theme::accent());
         }
         Kind::Packaged => {
             for (x, y) in [(0.0, 0.0), (9.0, 0.0), (0.0, 9.0), (9.0, 9.0)] {
-                shape([x, y, x + 7.0, y + 7.0], 1.0, theme::ACCENT);
+                shape([x, y, x + 7.0, y + 7.0], 1.0, theme::accent());
             }
         }
         Kind::Application | Kind::Tool => {
-            shape([0.0, 1.0, 16.0, 15.0], 2.0, theme::ACCENT);
+            shape([0.0, 1.0, 16.0, 15.0], 2.0, theme::accent());
             shape([1.5, 5.0, 14.5, 13.5], 1.0, theme::SURFACE);
-            shape([4.0, 10.0, 11.0, 11.5], 0.5, theme::ACCENT);
+            shape([4.0, 10.0, 11.0, 11.5], 0.5, theme::accent());
         }
     }
 }

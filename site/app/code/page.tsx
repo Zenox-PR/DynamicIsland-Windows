@@ -1,2 +1,16 @@
 import CodeExplorer from '../../components/CodeExplorer';
-export default function Page(){return <main id="main" className="document-page"><div className="page-heading"><div className="eyebrow">L’EXPLORATEUR</div><h1>Rien d’inventé.<br/><span>Du vrai Rust.</span></h1><p>Des extraits sélectionnés dans le projet local, avec leurs lignes et leur empreinte.<br/>Pour relier chaque interaction à son implémentation.</p></div><CodeExplorer/><p className="fineprint">La numérotation correspond aux fichiers sources, y compris les modifications locales non commitées. Les explications sont séparées du code. L’empreinte identifie le fichier normalisé en LF au moment de la génération.</p><a className="button" href={(process.env.NEXT_PUBLIC_BASE_PATH || '') + '/demo/'}>Relier le code à vos gestes →</a></main>;}
+import {route} from '../../components/asset';
+
+export default function Page() {
+  return (
+    <main id="main" className="wrap narrow">
+      <div className="page-heading">
+        <h1>Du vrai Rust.</h1>
+        <p className="lead">Des extraits du projet, avec leurs lignes et leur empreinte, pour relier chaque geste à son code.</p>
+      </div>
+      <CodeExplorer/>
+      <p className="fineprint">La numérotation correspond aux fichiers sources, modifications non enregistrées comprises. L’empreinte identifie le fichier, fins de ligne normalisées, au moment de la construction du site.</p>
+      <p className="hero-links"><a className="pill solid" href={route('/demo/')}>Voir ces gestes dans la démo</a></p>
+    </main>
+  );
+}

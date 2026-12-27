@@ -1,5 +1,7 @@
 # P3 — Modules et navigation native
 
+> **27 décembre 2026** : le catalogue compte six modules. Une barre d'onglets (accueil, six modules, réglages) reste en haut de chaque page et remplace les boutons « ‹ Accueil » et « Réglages… » ; la molette parcourt les modules activés. L'Accueil reste une grille de boutons. Cliquer un module désactivé l'active (le presse-papiers demande toujours l'accord), la désactivation passe par Réglages ou l'icône système. La description ci-dessous est celle de la P3.
+
 ## Périmètre livré
 
 Deux onglets discrets, **Accueil** et **Médias**, dans le panneau existant de 384 × 168 DIP. Le compact, la concentration, la palette et les animations géométriques sont conservés. La source multimédia reste accessible à droite de l'en-tête ; son texte peut être ellipsé dans cette largeur réduite.

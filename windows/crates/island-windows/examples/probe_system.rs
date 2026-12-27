@@ -27,9 +27,24 @@ fn main() {
                 ..Default::default()
             },
         ),
+        (
+            "network",
+            Selection {
+                network: true,
+                ..Default::default()
+            },
+        ),
     ] {
         let first = sample(selection);
-        println!("{name}: first={first:?}");
+        // Adapter identifiers and counters stay out of the recorded evidence.
+        println!(
+            "{name}: cpu={:?} memory={:?} battery={:?} ac={:?} physical_links_up={:?}",
+            first.cpu,
+            first.memory,
+            first.battery,
+            first.ac_online,
+            first.network.as_ref().map(Vec::len)
+        );
         let started = Instant::now();
         let mut available = 0;
         for _ in 0..100 {
@@ -38,7 +53,8 @@ fn main() {
                 !selection.any()
                     || result.cpu.is_some()
                     || result.memory.is_some()
-                    || result.battery.is_some(),
+                    || result.battery.is_some()
+                    || result.network.is_some(),
             );
         }
         println!(

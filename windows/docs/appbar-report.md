@@ -154,4 +154,3 @@ Pour essayer, quitter l'ancienne instance puis lancer :
 Si l'icône système est inaccessible, le clic droit sur l'encoche offre aussi Flottant et Quitter. Le diagnostic du projet `target\release\examples\inspect.exe floating` envoie la même commande à l'instance en cours ; `close` demande sa fermeture normale. Après fermeture, un lancement `--floating` garantit un essai sans réservation.
 
 Ne pas activer définitivement le mode intégré, tester un plantage forcé, redémarrer Explorer ou ajouter un module avancé avant les validations correspondantes.
-

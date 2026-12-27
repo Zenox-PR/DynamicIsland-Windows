@@ -6,8 +6,8 @@ const base=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 // Explicit, reviewable allowlist. No preferences, logs, whole-repository export or runtime file API.
 const entries=[
  ['transition','island-core/src/lib.rs','    pub fn sample(', '    pub fn active(', 'Ouvrir et replier','Une interpolation smoothstep, 220 ms à l’ouverture et 180 ms à la fermeture. Une inversion repart de la position courante.'],
- ['concentration','island-windows/src/concentration.rs','    pub(super) fn set_concentration(', '\n}\n', 'Passer en concentration','Le panneau se replie immédiatement, libère le geste et le focus, puis devient traversant aux clics. Dans cette démo, seuls les éléments du bureau virtuel reçoivent ces clics.'],
- ['visibility','island-core/src/visibility.rs','    pub fn hidden(', '\n}\n','Masquer et restaurer','Les causes de masquage sont indépendantes du mode visuel. Le plein écran reste prioritaire sur une restauration manuelle.'],
+ ['clickthrough','island-core/src/dwell.rs','    pub fn pointer(', '    /// The delay elapsed','Cliquer à travers','L’encoche repliée ne reçoit aucun clic. Seule une souris immobile l’ouvre ; après un clic à cet endroit, elle attend que la souris reparte.'],
+ ['visibility','island-core/src/visibility.rs','    pub fn hidden(', '\n}\n','Masquer et restaurer','Le masquage demandé et le plein écran sont deux causes indépendantes ; le plein écran reste prioritaire sur une restauration manuelle.'],
  ['placement','island-core/src/placement.rs','    pub fn update(', '\n}\n','Déplacer l’encoche','Le geste doit dépasser un seuil. Le relâchement valide la position ; Échap annule. Le navigateur conserve le déplacement dans les limites de la scène.'],
  ['media','island-windows/src/media.rs','    pub fn command(', '\n}\n','Contrôler un média','Le worker reçoit une commande bornée avec identité et génération. Ici, les commandes agissent exclusivement sur des sessions fictives et silencieuses.'],
  ['selection','island-core/src/media.rs','pub fn select(', 'pub fn bounded_text(', 'Choisir une session','La sélection native suit les sessions réellement exposées par GSMTC. Un lecteur absent de Windows ne peut pas être inventé par l’application.'],
@@ -27,4 +27,3 @@ for(const [id,file,start,end,title,description] of entries){
 await mkdir(path.join(base,'site/generated'),{recursive:true});
 await writeFile(path.join(base,'site/generated/source.json'),JSON.stringify(result,null,2)+'\n');
 console.log(`Extracted ${result.length} verified source excerpts.`);
-

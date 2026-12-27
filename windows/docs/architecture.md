@@ -72,7 +72,7 @@ TaskbarCreated est conservé même pendant une réentrance, via un indicateur pr
 
 Accessibilité limitée au titre et aux menus natifs ; aucun fournisseur UI Automation du panneau. Certains retours Win32 de nettoyage/menu/DPI ne sont pas contrôlés. Les tests ne certifient pas tous les chemins unsafe.
 
-Aucune élévation produit, installation, connexion réseau interne, autostart/service ou modification globale. Un raccourci HTTPS explicitement activé ouvre le navigateur externe. Préférences propres à l’application uniquement. Aucun code/ressource WindyLand/Nusa/L4 copié. Modules autorisés à ce stade : multimédia, minuteurs et raccourcis ; P6 et suivantes exclues. Sans réservation, la forme visible peut recouvrir des onglets : déplacement/masquage/recentrage/concentration donnent le contrôle à l’utilisateur.
+Aucune élévation produit, installation, connexion réseau interne, autostart/service ou modification globale. Un raccourci HTTPS explicitement activé ouvre le navigateur externe. Préférences propres à l’application uniquement. Aucun code/ressource WindyLand/Nusa/L4 copié. Six modules compilés : multimédia, minuteurs, raccourcis, système, presse-papiers et fichiers. Depuis P9, un démarrage automatique facultatif écrit une valeur sous la clé Run de l'utilisateur, uniquement à sa demande. Sans réservation, la forme visible peut recouvrir des onglets : déplacement/masquage/recentrage/concentration donnent le contrôle à l’utilisateur.
 
 ## Refonte visuelle P1 (nouvelle feuille de route)
 
@@ -91,3 +91,20 @@ Voir [comportement et validation](timers.md). Moteur pur avec millisecondes mono
 ## Raccourcis P5
 
 Voir [contrats, stockage et protocole](launcher.md). Catalogue pur borné dans core ; icônes vectorielles dans UI ; adaptateur de lancement/stockage, coordination et éditeur séparés dans Windows. Un STA paresseux dort sur sa file bornée ; aucun polling ni timer nouveau. CreateProcessW reçoit une application absolue sans commande libre, ShellExecuteExW seulement un dossier/HTTPS, ActivateApplication un AUMID. Messages de résultat sans pointeur, réentrance coalescée, ancienne pression invalidée après changement de catalogue. Le formulaire indépendant non topmost utilise les contrôles et le routage clavier Win32. Annulation/fermeture de l'éditeur, arrêt des lancements en attente et jointure du worker à la fermeture ; les enfants lancés volontairement sont indépendants et ne sont pas tués par l'encoche. Schéma settings v5 rétrocompatible en lecture et catalogue shortcuts.ini séparé. Le moteur GSMTC et la présentation concentration restent inchangés.
+
+## P6 à P9
+
+```text
+island-core/system.rs            calculs CPU, mémoire, batterie, débits
+island-core/clipboard.rs         historique borné en mémoire, filtrage
+island-core/shelf.rs             références de fichiers, types ouvrables
+island-core/notify.rs            priorités et durées des alertes
+island-core/appearance.rs        taille, accent, animations, silence
+island-windows/system_worker.rs  une demande, un résultat, dernière demande gagnante
+island-windows/worker.rs         file courte pour presse-papiers et fichiers
+island-windows/*_view.rs         coordination sur le thread UI
+island-windows/clipboard.rs      lecture et écriture du presse-papiers
+island-windows/settings_window.rs contrôles natifs et démarrage automatique
+```
+
+Le thread UI ne fait aucune lecture du presse-papiers ni du disque des références. Le sélecteur de fichiers est ouvert depuis la boucle de messages, sans emprunt d'`App`, pour que l'encoche reste animée. Minuteries ajoutées : 6 (système), 7 (expiration), 8 (alerte), toutes arrêtées quand elles n'ont plus d'objet. `frame()` synchronise système, fichiers et alertes avec la visibilité réelle. Fonctionnalités `windows-sys` ajoutées sans nouvelle dépendance : IpHelper, Ndis, Power, DataExchange, Memory ; `Cargo.lock` inchangé.

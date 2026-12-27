@@ -1,6 +1,8 @@
 # Dynamic Island pour Windows
 
-**[Ouvrir la démonstration en ligne](https://zenox-pr.github.io/DynamicIsland-Windows/)**
+**[Télécharger pour Windows 11](https://zenox-pr.github.io/DynamicIsland-Windows/#telecharger)** · [Essayer en ligne](https://zenox-pr.github.io/DynamicIsland-Windows/demo/)
+
+Le programme n’est pas signé par un certificat : Windows peut avertir au premier lancement. Les empreintes SHA-256 sont publiées à côté des fichiers.
 
 Une encoche native et discrète pour Windows 11, développée en Rust, accompagnée d'un site pour l'essayer et comprendre son code.
 
@@ -27,21 +29,17 @@ LICENSE                  PolyForm Noncommercial 1.0.0
 
 ## Ce que fait l'application
 
-Encoche flottante Noir satiné, ouverture/repli, déplacement Ctrl + glisser, masquage/restauration, position mémorisée, concentration sous forme de ligne traversante. Sessions multimédias GSMTC, sélection de source et commandes selon les capacités du lecteur. Navigation modulaire, minuteurs/Pomodoro et catalogue de raccourcis.
+Une encoche en haut de l'écran : musique en cours, minuteurs et Pomodoro, raccourcis, état du PC, historique du presse-papiers (désactivé par défaut) et fichiers gardés sous la main. Repliée, elle laisse passer les clics. Menus et réglages sombres, Windows Hello en option pour masquer les textes et fichiers, pochette en grand écran ou sur l'écran verrouillé.
 
-Le lanceur est implémenté, avec validation physique détaillée encore attendue. Les informations système sont un socle expérimental sans page ni collecte active. Les fonctions futures ne sont pas annoncées comme disponibles.
+Aucun compte, aucun serveur, aucune télémétrie. Tout reste sur le PC.
 
 ## Ce que montre le site
 
-Bureau interactif, modes de l'encoche, médias fictifs silencieux, minuteurs et raccourcis simulés. Explorateur Rust avec lignes d'origine et empreintes, explications synchronisées avec les gestes, architecture interactive et chronologie du développement.
+La présentation, un bureau manipulable qui imite l'encoche, l'architecture et des extraits du code Rust. Le site n'accède à rien sur votre ordinateur. Il n'est pas déployé automatiquement par ce dépôt : la branche `gh-pages` contient l'export publié et les fichiers à télécharger.
 
-Le site n'est pas déployé automatiquement par ce dépôt. Aucun binaire Windows précompilé ni installateur n'est fourni à ce stade.
+## État
 
-## État et vérifications
-
-Projet en développement. Campagne native documentée : 67 tests Rust réussis sur le socle courant. Campagne web locale : build statique, TypeScript strict, 6 tests Node et 28 contrôles navigateur réussis. Ces résultats ne certifient pas tous les matériels ou lecteurs multimédias.
-
-Limites : DPI dynamique, multi-écrans, jeux exclusifs, endurance et accessibilité native UI Automation restent à approfondir. Le banc P4 conserve un résultat brut de 32/33 malgré la validation globale de cette phase. Voir les [documents techniques](windows/docs/).
+Première version, 0.1.0. Tests automatiques : 117 tests Rust réussis (2 ignorés), 7 tests Node et 33 contrôles navigateur. Installation, mise à jour et désinstallation essayées sur une seule machine. Voir les [limites de la distribution](windows/docs/distribution.md) et les [documents techniques](windows/docs/).
 
 ## Licence — usage non commercial
 

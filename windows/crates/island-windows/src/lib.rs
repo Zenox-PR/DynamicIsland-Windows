@@ -1,23 +1,39 @@
 //! Native shell adapter. All callbacks execute on the single message-loop thread.
+mod alerts_view;
+mod ambient_view;
 mod app_names;
-mod concentration;
+mod click_through;
+pub mod clipboard;
+mod clipboard_view;
+mod dark_menu;
 mod launcher;
 mod launcher_editor;
 mod launcher_view;
+mod live_view;
+mod lock_cover;
 pub mod media;
 mod media_view;
 mod navigation;
 mod placement;
 mod popover;
 mod preferences;
+mod privacy_view;
+mod settings_view;
+mod settings_window;
+mod shelf_view;
+#[cfg(test)]
+mod site_images;
 mod surface;
 pub mod system_info;
+mod system_view;
+mod system_worker;
 mod timer_view;
+mod worker;
 
 use island_core::{
     Transition, distance,
     placement::{Drag, Placement, fit},
-    visibility::{Presentation, Visibility},
+    visibility::Visibility,
 };
 use island_ui::dimensions;
 use std::{
@@ -33,7 +49,7 @@ use windows_sys::{
     Win32::{
         Foundation::*,
         Graphics::Gdi::*,
-        System::{LibraryLoader::*, Threading::*},
+        System::{LibraryLoader::*, RemoteDesktop::*, Threading::*},
         UI::{
             Accessibility::*, Controls::WM_MOUSELEAVE, HiDpi::*, Input::KeyboardAndMouse::*,
             Shell::*, WindowsAndMessaging::*,
@@ -44,12 +60,13 @@ use windows_sys::{
 
 const CLASS: windows_sys::core::PCWSTR = w!("DynamicIsland.Native.Prototype");
 const TRAY: u32 = WM_APP + 1;
+/// Posted by a second launch so that the running island shows itself.
+const WAKE: u32 = WM_APP + 4;
 const ENVIRONMENT: u32 = WM_APP + 2;
 const OUTSIDE: u32 = WM_APP + 3;
 const SAVE_FAILED: u32 = WM_APP + 5;
 const MEDIA_CHANGED: u32 = WM_APP + 6;
 const HOTKEY_ID: i32 = 1;
-const CONCENTRATION_HOTKEY_ID: i32 = 2;
 const FRAME: usize = 1;
 const SHELL_RECOVERY: usize = 2;
 fn diagnostic(message: &str) {
@@ -71,7 +88,16 @@ thread_local! { static SHELL_PENDING: Cell<bool> = const { Cell::new(false) }; }
 thread_local! { static MEDIA_PENDING: Cell<bool> = const { Cell::new(false) }; }
 thread_local! { static TIMER_PENDING: Cell<bool> = const { Cell::new(false) }; }
 thread_local! { static LAUNCHER_PENDING: Cell<bool> = const { Cell::new(false) }; }
+thread_local! { static SYSTEM_PENDING: Cell<bool> = const { Cell::new(false) }; }
+// 0: none, 1: power status changed, 2: resumed from sleep (wins over a status change).
+thread_local! { static POWER_PENDING: Cell<u8> = const { Cell::new(0) }; }
 thread_local! { static CAPTURE_LOST: Cell<bool> = const { Cell::new(false) }; }
+// Bit 1: the clipboard changed; bit 2: the worker has a capture.
+thread_local! { static CLIPBOARD_PENDING: Cell<u8> = const { Cell::new(0) }; }
+thread_local! { static SHELF_PENDING: Cell<bool> = const { Cell::new(false) }; }
+thread_local! { static ADDED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) }; }
+thread_local! { static PICKING: Cell<bool> = const { Cell::new(false) }; }
+thread_local! { static SETTINGS_PENDING: Cell<bool> = const { Cell::new(false) }; }
 #[cfg(test)]
 static NATIVE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -81,9 +107,18 @@ struct Moving {
 }
 
 struct App {
+    alerts: alerts_view::View,
+    live: live_view::View,
+    lock: lock_cover::View,
+    ambient: ambient_view::View,
+    clipboard: clipboard_view::View,
+    shelf: shelf_view::View,
+    privacy: privacy_view::View,
     launcher: launcher_view::View,
+    system: system_view::View,
     timer: timer_view::View,
     navigation: island_ui::navigation::Feedback,
+    wheel: navigation::Wheel,
     popover: Option<popover::Popup>,
     media_worker: Option<media::Worker>,
     media_view: media_view::View,
@@ -109,8 +144,8 @@ struct App {
     move_armed: bool,
     suppress_release: bool,
     hotkey: bool,
-    concentration_hotkey: bool,
-    render_key: Option<(i32, i32, u64, u64, bool)>,
+    through: click_through::View,
+    render_key: Option<(i32, i32, u64, u64, bool, u64)>,
     shell_retry_pending: bool,
     shell_attempts: u8,
     mode_error: Option<String>,
@@ -120,9 +155,18 @@ struct App {
 impl App {
     fn for_window(hwnd: HWND) -> Self {
         Self {
+            alerts: alerts_view::View::default(),
+            live: live_view::View::default(),
+            lock: lock_cover::View::default(),
+            ambient: ambient_view::View::default(),
+            clipboard: clipboard_view::View::default(),
+            shelf: shelf_view::View::default(),
+            privacy: privacy_view::View::default(),
             launcher: launcher_view::View::default(),
+            system: system_view::View::default(),
             timer: timer_view::View::default(),
             navigation: island_ui::navigation::Feedback::default(),
+            wheel: Default::default(),
             popover: None,
             media_worker: None,
             media_view: media_view::View::default(),
@@ -148,7 +192,7 @@ impl App {
             move_armed: false,
             suppress_release: false,
             hotkey: false,
-            concentration_hotkey: false,
+            through: Default::default(),
             render_key: None,
             shell_retry_pending: false,
             shell_attempts: 0,
@@ -214,6 +258,7 @@ impl App {
             .model
             .configure(app.settings.timer, app.settings.timer_mode);
         app.persist(); // Also creates a documented editable file on first launch.
+        app.apply_appearance();
         if let Some((modifiers, key)) =
             preferences::hotkey(&app.settings.shortcut).map_err(io::Error::other)?
         {
@@ -226,7 +271,17 @@ impl App {
         if std::env::args().any(|a| a == "--integrated") {
             diagnostic("--integrated retired; floating only, no reservation");
         }
-        app.register_concentration_hotkey()?;
+        // SAFETY: session messages for our window until it is destroyed. Without them
+        // only the unlock animation is missing.
+        if unsafe { WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) } == 0 {
+            diagnostic("session notifications unavailable");
+        }
+        app.shelf_apply();
+        app.clipboard_apply(); // only with the consent saved earlier
+        app.alerts_power()?; // reference reading, so the next event is a transition
+        if let Err(error) = app.lock_recover() {
+            diagnostic(&format!("lock screen not restored: {error}"));
+        }
         app.frame()?;
         app.environment();
         if app.settings.modules.media_enabled {
@@ -240,31 +295,6 @@ impl App {
 
     fn time(&self) -> f64 {
         self.epoch.elapsed().as_secs_f64()
-    }
-
-    fn register_concentration_hotkey(&mut self) -> io::Result<()> {
-        if let Some((modifiers, key)) =
-            preferences::hotkey(&self.settings.concentration_shortcut).map_err(io::Error::other)?
-        {
-            // SAFETY: a second independent registration, owned by this HWND until drop.
-            self.concentration_hotkey =
-                unsafe { RegisterHotKey(self.hwnd, CONCENTRATION_HOTKEY_ID, modifiers, key) } != 0;
-            if !self.concentration_hotkey {
-                let warning = "Raccourci concentration indisponible : le menu de l'icône système reste utilisable.";
-                diagnostic(warning);
-                // Non-modal: a conflict must not delay startup or block the UI loop.
-                let tip: Vec<u16> =
-                    "Dynamic Island — raccourci concentration indisponible ; utiliser le menu"
-                        .encode_utf16()
-                        .collect();
-                self.tray.szTip.fill(0);
-                self.tray.szTip[..tip.len()].copy_from_slice(&tip);
-                unsafe {
-                    Shell_NotifyIconW(NIM_MODIFY, &self.tray);
-                }
-            }
-        }
-        Ok(())
     }
 
     fn persist(&self) {
@@ -299,7 +329,6 @@ impl App {
     }
 
     fn show_compact(&mut self, reset: bool) -> io::Result<()> {
-        self.set_concentration(false)?;
         self.finish_move(false)?;
         self.move_armed = false;
         if reset {
@@ -317,7 +346,7 @@ impl App {
 
     fn begin_move(&mut self, point: [i32; 2]) -> io::Result<()> {
         self.close_popover(false);
-        if self.hidden || self.concentrating() {
+        if self.hidden {
             return Ok(());
         }
         self.focus_for_explicit_open();
@@ -442,7 +471,7 @@ impl App {
             return;
         } else {
             self.shell_retry_pending = false;
-            self.mode_error = Some(if self.hotkey || self.concentration_hotkey {
+            self.mode_error = Some(if self.hotkey {
                 "Restauration de l'icône système impossible. Le raccourci configuré reste disponible.".into()
             } else {
                 "Restauration de l'icône système impossible. Aucun raccourci global n'est enregistré.".into()
@@ -468,7 +497,7 @@ impl App {
         // Activation sends synchronous messages: their default processing must still run
         // when APP is already borrowed. Never attach input queues or retry a denied request.
         unsafe {
-            if self.hidden || self.concentrating() || IsWindowVisible(self.hwnd) == 0 {
+            if self.hidden || IsWindowVisible(self.hwnd) == 0 {
                 return;
             }
             self.remember_foreground();
@@ -503,9 +532,6 @@ impl App {
     }
 
     fn toggle_explicit(&mut self) -> io::Result<()> {
-        if self.concentrating() {
-            return Ok(());
-        }
         let expanded = !self.transition.expanded;
         if expanded {
             self.focus_for_explicit_open();
@@ -523,8 +549,8 @@ impl App {
             self.media_view.focus = None;
             self.media_view.hover = None;
             self.media_view.pressed = None;
+            self.hover_collapsed();
         }
-        let expanded = expanded && !self.concentrating();
         // SAFETY: reads a system preference; bool buffer is a Win32 BOOL.
         unsafe {
             let mut animations: i32 = 1;
@@ -537,7 +563,9 @@ impl App {
             self.transition.set(
                 expanded,
                 self.time(),
-                animations != 0 && !self.hidden && !self.concentrating(),
+                animations != 0
+                    && self.settings.appearance.motion != island_core::appearance::Motion::Off
+                    && !self.hidden,
             );
             if expanded && self.mouse.is_null() {
                 self.mouse = SetWindowsHookExW(
@@ -572,16 +600,25 @@ impl App {
                 }
                 self.settings.monitor = monitor.name.clone();
             }
-            self.scale = GetDpiForWindow(self.hwnd).max(96) as f64 / 96.0;
+            self.scale = GetDpiForWindow(self.hwnd).max(96) as f64 / 96.0
+                * f64::from(self.settings.appearance.zoom)
+                / 100.0;
             let progress = self.transition.sample(self.time());
-            let concentration = self.concentrating();
-            let (width, height, radius) = if concentration {
-                let (w, h, _) = island_ui::concentration_dimensions(self.scale);
-                (w, h, h as f64 / 2.0)
+            // Before rendering: a page that just settled must not show previous values.
+            self.system_sync();
+            self.shelf_sync();
+            self.alerts_sync();
+            self.live_sync();
+            let banner = self.alerts.banner.sample(self.time());
+            let banner_shown = progress <= 0.0 && banner > 0.0;
+            let (width, height, radius) = if banner_shown {
+                let (w, h, r) = dimensions(0.0, self.scale);
+                let wide = (alerts_view::BANNER_WIDTH * self.scale).round();
+                (w + ((wide - f64::from(w)) * banner).round() as i32, h, r)
             } else {
                 dimensions(progress, self.scale)
             };
-            let mut anchor = self.settings.position.point(
+            let anchor = self.settings.position.point(
                 monitor.area,
                 [
                     (172.0 * self.scale).round() as i32,
@@ -589,9 +626,6 @@ impl App {
                 ],
                 (island_ui::TOP_MARGIN * self.scale).round() as i32,
             );
-            if concentration {
-                anchor[1] += island_ui::concentration_dimensions(self.scale).2;
-            }
             let [x, y] = fit(anchor, [width, height], monitor.area);
             let old_bounds = self.bounds;
             self.bounds = RECT {
@@ -601,6 +635,7 @@ impl App {
                 bottom: y + height,
             };
             self.radius = radius;
+            self.click_through_sync()?;
             if self.hidden {
                 self.timer_schedule()?;
                 self.stop_media_timer();
@@ -628,12 +663,31 @@ impl App {
                 progress.to_bits(),
                 self.scale.to_bits(),
                 self.focused,
+                banner.to_bits(),
             );
+            // Expired texts are never drawn, even if their timer slept with the machine.
+            if self.settings.modules.clipboard_visible() {
+                self.clipboard.history.prune(timer_view::now());
+            }
+            let items = self.list_rows();
+            let locked = self.privacy_locked();
+            let paged = self.list_paged();
+            let list = self.list_content();
             if self.render_key != Some(key) {
                 if let (Some(surface), Some(typography)) = (&mut self.surface, &self.typography) {
-                    if concentration {
-                        surface.draw_concentration();
-                    } else if progress >= 1.0 {
+                    if banner_shown {
+                        let alert = self.alerts.center.current().filter(|_| banner >= 1.0);
+                        surface.draw_banner(
+                            radius,
+                            self.scale,
+                            typography,
+                            alert,
+                            self.alerts.locked,
+                        )?;
+                    } else if progress >= 1.0 && !self.transition.active() {
+                        self.navigation.items = items;
+                        self.navigation.locked = locked;
+                        self.navigation.paged = paged;
                         if self.settings.modules.media_visible() {
                             surface.draw_media(
                                 radius,
@@ -643,11 +697,15 @@ impl App {
                                 &self.media_view,
                             )?;
                         } else if self.settings.modules.launcher_visible() {
-                            surface.draw_launcher_shell(
+                            surface.draw_shell(radius, self.scale, self.focused, typography)?;
+                        } else if self.settings.modules.system_visible() {
+                            surface.draw_system(
                                 radius,
                                 self.scale,
                                 self.focused,
                                 typography,
+                                &self.system.monitor.readings,
+                                self.settings.indicators.0,
                             )?;
                         } else if self.settings.modules.timer_visible() {
                             surface.draw_timer(
@@ -659,13 +717,8 @@ impl App {
                                 timer_view::now(),
                             )?;
                         } else {
-                            surface.draw_home(
-                                radius,
-                                self.scale,
-                                self.focused,
-                                typography,
-                                self.settings.modules,
-                            )?;
+                            // Home tiles and list pages share the same plain shell.
+                            surface.draw_shell(radius, self.scale, self.focused, typography)?;
                         }
                         surface.draw_navigation(
                             self.scale,
@@ -681,6 +734,12 @@ impl App {
                                 &self.launcher,
                             )?;
                         }
+                        if let Some(content) = &list {
+                            surface.draw_list_content(self.scale, typography, content)?;
+                        }
+                    } else if let Some(live) = self.live.shown.as_ref().filter(|_| progress <= 0.0)
+                    {
+                        surface.draw_live(radius, self.scale, self.focused, typography, live)?;
                     } else {
                         // Animate the shell only: legacy placeholder labels must not flash
                         // before the media content becomes available at settled geometry.
@@ -702,7 +761,7 @@ impl App {
             {
                 return Err(io::Error::last_os_error());
             }
-            if !self.transition.active() {
+            if !self.transition.active() && !self.alerts.banner.active() {
                 KillTimer(self.hwnd, FRAME);
             }
             self.timer_schedule()?;
@@ -715,7 +774,10 @@ impl App {
         // SAFETY: handle queries only, no foreign pointers are dereferenced.
         unsafe {
             let foreground = GetForegroundWindow();
-            if foreground == self.hwnd {
+            // Our own full-screen player must not count as someone else's full screen.
+            if foreground == self.hwnd
+                || (!self.ambient.window.is_null() && foreground == self.ambient.window)
+            {
                 return;
             }
             let primary = MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST);
@@ -759,113 +821,98 @@ impl App {
         }
     }
 
+    /// The tray and context menu: the frequent actions, the rest in submenus. Command
+    /// identifiers are stable; the benches and the inspector post them.
+    fn build_menu(&self) -> Option<HMENU> {
+        use island_core::modules::ModuleId;
+        // Opening and switching commands, in the order of the home tiles.
+        const PAGES: [usize; 6] = [12, 14, 16, 18, 21, 23];
+        const SWITCHES: [usize; 6] = [13, 15, 17, 19, 22, 24];
+        let item = |menu: HMENU, id: usize, text: &str, flags: u32| {
+            let text: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
+            // SAFETY: a menu built here; Windows copies the text.
+            unsafe {
+                AppendMenuW(menu, MF_STRING | flags, id, text.as_ptr());
+            }
+        };
+        let line = |menu: HMENU| {
+            // SAFETY: a menu built here.
+            unsafe {
+                AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
+            }
+        };
+        // SAFETY: four local menus; the submenus belong to the first once attached.
+        unsafe {
+            let [menu, pages, modules, position] = [(); 4].map(|_| CreatePopupMenu());
+            if [menu, pages, modules, position].iter().any(|m| m.is_null()) {
+                for m in [menu, pages, modules, position] {
+                    DestroyMenu(m);
+                }
+                return None;
+            }
+            let open = if self.transition.expanded {
+                "Replier l'encoche"
+            } else {
+                "Ouvrir l'encoche"
+            };
+            item(menu, 1, open, 0);
+            if self.visibility.manual {
+                item(menu, 5, "Afficher l'encoche", 0);
+            } else {
+                item(menu, 6, "Masquer temporairement", 0);
+            }
+            line(menu);
+            item(pages, 11, "Accueil", 0);
+            for (index, (id, .., name)) in island_ui::navigation::TILES.into_iter().enumerate() {
+                let on = self.settings.modules.enabled(id);
+                item(pages, PAGES[index], name, if on { 0 } else { MF_GRAYED });
+                let label = match id {
+                    // Turning it on asks first; turning it off erases what was kept.
+                    ModuleId::Clipboard if on => "Presse-papiers (décocher efface l'historique)",
+                    ModuleId::Clipboard => "Presse-papiers…",
+                    _ => name,
+                };
+                item(
+                    modules,
+                    SWITCHES[index],
+                    label,
+                    if on { MF_CHECKED } else { 0 },
+                );
+            }
+            let shown = island_ui::navigation::page_index(self.settings.modules.page)
+                .map_or(0, |index| index as u32 + 1);
+            CheckMenuRadioItem(pages, 0, 6, shown, MF_BYPOSITION);
+            AppendMenuW(menu, MF_POPUP, pages as usize, w!("Aller à"));
+            AppendMenuW(menu, MF_POPUP, modules as usize, w!("Modules actifs"));
+            if self.settings.modules.media_enabled {
+                line(menu);
+                item(menu, 10, "Choisir le lecteur…", 0);
+                if self.media_view.snapshot.active().is_some() {
+                    item(menu, 25, "Musique en grand écran", 0);
+                }
+            }
+            line(menu);
+            item(position, 8, "Déplacer à la souris", 0);
+            item(position, 7, "Recentrer en haut de l'écran", 0);
+            AppendMenuW(menu, MF_POPUP, position as usize, w!("Position"));
+            item(menu, 20, "Réglages…", 0);
+            line(menu);
+            item(menu, 2, "Quitter", 0);
+            SetMenuDefaultItem(menu, 1, 0);
+            Some(menu)
+        }
+    }
+
     fn menu(&mut self) {
         self.close_popover(false);
-        // SAFETY: menu is created/destroyed locally; nested messages use try_borrow_mut.
+        let Some(menu) = self.build_menu() else {
+            return;
+        };
+        // SAFETY: menu is destroyed locally; nested messages use try_borrow_mut.
         unsafe {
-            let menu = CreatePopupMenu();
-            if menu.is_null() {
-                return;
-            }
-            AppendMenuW(menu, MF_STRING, 1, w!("Ouvrir / Replier (clavier)"));
-            AppendMenuW(menu, MF_STRING, 5, w!("Afficher l'encoche"));
-            AppendMenuW(menu, MF_STRING, 6, w!("Masquer temporairement"));
-            AppendMenuW(menu, MF_STRING, 7, w!("Recentrer et afficher"));
-            AppendMenuW(menu, MF_STRING, 11, w!("Accueil / Modules"));
-            AppendMenuW(
-                menu,
-                MF_STRING
-                    | if self.settings.modules.launcher_enabled {
-                        0
-                    } else {
-                        MF_GRAYED
-                    },
-                16,
-                w!("Page Raccourcis"),
-            );
-            AppendMenuW(
-                menu,
-                MF_STRING,
-                17,
-                if self.settings.modules.launcher_enabled {
-                    w!("Désactiver les raccourcis")
-                } else {
-                    w!("Activer les raccourcis")
-                },
-            );
-            AppendMenuW(
-                menu,
-                MF_STRING
-                    | if self.settings.modules.timer_enabled {
-                        0
-                    } else {
-                        MF_GRAYED
-                    },
-                14,
-                w!("Page Minuteurs / Pomodoro"),
-            );
-            AppendMenuW(
-                menu,
-                MF_STRING,
-                15,
-                if self.settings.modules.timer_enabled {
-                    w!("Désactiver le module minuteurs (pause)")
-                } else {
-                    w!("Activer le module minuteurs")
-                },
-            );
-            AppendMenuW(
-                menu,
-                MF_STRING
-                    | if self.settings.modules.media_enabled {
-                        0
-                    } else {
-                        MF_GRAYED
-                    },
-                12,
-                w!("Page Médias"),
-            );
-            AppendMenuW(
-                menu,
-                MF_STRING
-                    | if self.settings.modules.media_enabled {
-                        0
-                    } else {
-                        MF_GRAYED
-                    },
-                10,
-                w!("Sessions multimédias…"),
-            );
-            AppendMenuW(
-                menu,
-                MF_STRING,
-                13,
-                if self.settings.modules.media_enabled {
-                    w!("Désactiver le module multimédia")
-                } else {
-                    w!("Activer le module multimédia")
-                },
-            );
-            AppendMenuW(
-                menu,
-                MF_STRING,
-                9,
-                if self.concentrating() {
-                    w!("Désactiver le mode concentration")
-                } else {
-                    w!("Activer le mode concentration")
-                },
-            );
-            AppendMenuW(
-                menu,
-                MF_STRING,
-                8,
-                w!("Déplacer l'encoche — puis glisser à la souris"),
-            );
-            AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
-            AppendMenuW(menu, MF_STRING, 2, w!("Quitter"));
             let mut point = POINT::default();
             GetCursorPos(&mut point);
+            let _skin = dark_menu::apply(menu);
             self.remember_foreground();
             SetForegroundWindow(self.hwnd);
             let command = TrackPopupMenu(
@@ -888,17 +935,6 @@ impl App {
     fn command(&mut self, command: usize) -> bool {
         let result = match command {
             1 => {
-                if self.concentrating() {
-                    let result = self.show_compact(false).and_then(|_| {
-                        if self.hidden {
-                            Ok(())
-                        } else {
-                            self.toggle_explicit()
-                        }
-                    });
-                    self.record(result);
-                    return true;
-                }
                 if self.visibility.manual {
                     self.visibility.manual = false;
                     self.environment();
@@ -924,37 +960,54 @@ impl App {
                 self.synchronize_visibility()
             }
             7 => self.show_compact(true),
-            8 => self.show_compact(false).map(|_| {
-                if !self.hidden {
-                    self.focus_for_explicit_open();
-                    self.move_armed = true;
-                }
-            }),
-            9 => self.set_concentration(!self.concentrating()),
+            8 => self
+                .show_compact(false)
+                .map(|_| {
+                    if !self.hidden {
+                        self.focus_for_explicit_open();
+                        self.move_armed = true;
+                    }
+                })
+                // Armed after the frame: the island must stop passing clicks to be dragged.
+                .and_then(|_| self.click_through_sync()),
             10 => {
                 self.media_menu();
                 Ok(())
             }
-            11 | 12 | 14 | 16 => {
+            11 | 12 | 14 | 16 | 18 | 21 | 23 => {
                 let action = if command == 11 {
                     island_ui::navigation::Action::Home
                 } else if command == 12 {
-                    island_ui::navigation::Action::Media
+                    island_ui::navigation::Action::OpenMedia
                 } else if command == 14 {
-                    island_ui::navigation::Action::Timer
+                    island_ui::navigation::Action::OpenTimer
+                } else if command == 18 {
+                    island_ui::navigation::Action::OpenSystem
+                } else if command == 21 {
+                    island_ui::navigation::Action::OpenClipboard
+                } else if command == 23 {
+                    island_ui::navigation::Action::OpenFiles
                 } else {
                     island_ui::navigation::Action::OpenLauncher
                 };
                 let result = self.navigation_action(action);
                 self.record(result);
-                if !self.transition.expanded && !self.concentrating() && !self.hidden {
+                if !self.transition.expanded && !self.hidden {
                     self.command(1);
+                }
+                if matches!(command, 21 | 23) && self.transition.expanded {
+                    self.privacy_prompt();
                 }
                 return true;
             }
+            25 => self.ambient_open(true),
             13 => self.navigation_action(island_ui::navigation::Action::ToggleMedia),
             15 => self.navigation_action(island_ui::navigation::Action::ToggleTimer),
             17 => self.navigation_action(island_ui::navigation::Action::ToggleLauncher),
+            19 => self.navigation_action(island_ui::navigation::Action::ToggleSystem),
+            20 => self.settings_open(),
+            22 => self.navigation_action(island_ui::navigation::Action::ToggleClipboard),
+            24 => self.navigation_action(island_ui::navigation::Action::ToggleFiles),
             _ => return false,
         };
         self.record(result);
@@ -964,13 +1017,27 @@ impl App {
 
 impl Drop for App {
     fn drop(&mut self) {
+        self.ambient_close();
+        self.lock_shutdown();
+        if !self.hwnd.is_null() {
+            // SAFETY: our window; harmless if the registration failed.
+            unsafe {
+                WTSUnRegisterSessionNotification(self.hwnd);
+            }
+        }
+        settings_window::close();
         launcher_editor::close();
         drop(self.launcher.worker.take());
+        self.clipboard_shutdown();
+        self.shelf_shutdown();
+        self.alerts_stop();
         self.close_popover(false);
         // SAFETY: hooks removed before state/window is released; all resources owned here.
         unsafe {
             KillTimer(self.hwnd, FRAME);
             KillTimer(self.hwnd, timer_view::WAKE);
+            self.system_stop_timer();
+            drop(self.system.worker.take());
             self.stop_media_timer();
             drop(self.media_worker.take());
             KillTimer(self.hwnd, SHELL_RECOVERY);
@@ -978,9 +1045,7 @@ impl Drop for App {
             if self.hotkey {
                 UnregisterHotKey(self.hwnd, HOTKEY_ID);
             }
-            if self.concentration_hotkey {
-                UnregisterHotKey(self.hwnd, CONCENTRATION_HOTKEY_ID);
-            }
+            self.click_through_stop();
             if GetCapture() == self.hwnd {
                 ReleaseCapture();
             }
@@ -1061,6 +1126,57 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
             apply_pending_launcher();
             return 0;
         }
+        // Frequent while the pointer moves: handled first, and never queued if App is busy.
+        if msg == WM_INPUT {
+            APP.with(|cell| {
+                if let Ok(mut state) = cell.try_borrow_mut()
+                    && let Some(app) = state.as_mut()
+                {
+                    app.raw_mouse(lp as _);
+                }
+            });
+            // Required so that Windows releases the report.
+            return DefWindowProcW(hwnd, msg, wp, lp);
+        }
+        if msg == WM_CLIPBOARDUPDATE || msg == clipboard_view::CHANGED {
+            let bit = if msg == WM_CLIPBOARDUPDATE { 1 } else { 2 };
+            CLIPBOARD_PENDING.set(CLIPBOARD_PENDING.get() | bit);
+            apply_pending_clipboard();
+            return 0;
+        }
+        if msg == WM_DROPFILES {
+            accept_drop(wp as HDROP);
+            apply_pending_shelf();
+            return 0;
+        }
+        if msg == shelf_view::CHANGED {
+            SHELF_PENDING.set(true);
+            apply_pending_shelf();
+            return 0;
+        }
+        if msg == shelf_view::PICK {
+            pick_files(wp != 0);
+            return 0;
+        }
+        if msg == settings_window::SUBMIT {
+            SETTINGS_PENDING.set(true);
+            apply_pending_settings();
+            return 0;
+        }
+        if msg == system_worker::CHANGED {
+            SYSTEM_PENDING.set(true);
+            apply_pending_system();
+            return 0;
+        }
+        if msg == WM_POWERBROADCAST {
+            let event = match wp as u32 {
+                PBT_APMPOWERSTATUSCHANGE => 1,
+                PBT_APMRESUMEAUTOMATIC => 2,
+                _ => 0,
+            };
+            POWER_PENDING.set(POWER_PENDING.get().max(event));
+            apply_pending_system();
+        }
         if msg == WM_POWERBROADCAST || (msg == WM_TIMER && wp == timer_view::WAKE) {
             TIMER_PENDING.set(true);
             apply_pending_timer();
@@ -1089,6 +1205,12 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
                 apply_pending_escape();
                 return 0;
             }
+            // Sent while a menu is open, when APP is borrowed.
+            WM_MEASUREITEM | WM_DRAWITEM | WM_MENUCHAR => {
+                if let Some(result) = dark_menu::message(msg, wp, lp) {
+                    return result;
+                }
+            }
             WM_MOUSEACTIVATE => return MA_NOACTIVATE as isize,
             WM_ERASEBKGND => return 1,
             WM_PAINT => {
@@ -1103,6 +1225,14 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
             }
             WM_QUERYENDSESSION => return 1,
             WM_ENDSESSION if wp != 0 => {
+                // Windows may end the process before the loop does: restore right now.
+                APP.with(|cell| {
+                    if let Ok(mut state) = cell.try_borrow_mut()
+                        && let Some(app) = state.as_mut()
+                    {
+                        app.lock_shutdown();
+                    }
+                });
                 PostQuitMessage(0);
                 return 0;
             }
@@ -1124,6 +1254,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
                 WM_COMMAND if lp == 0 && wp >> 16 == 0 => return app.command(wp),
                 WM_LBUTTONDOWN => {
                     app.suppress_release=false;
+                    app.hover_press();
                     if app.popover.is_some() {app.close_popover(false);app.suppress_release=true;}
                     else if app.move_armed || GetKeyState(VK_CONTROL as i32)<0 {
                         let mut point=POINT::default();
@@ -1135,20 +1266,33 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
                     if GetCursorPos(&mut point)!=0 {let result=app.move_pointer([point.x,point.y]);app.record(result);}
                 }
                 WM_SETCURSOR if app.move_armed || app.moving.is_some() => {SetCursor(LoadCursorW(null_mut(),IDC_SIZEALL));return true;}
-                WM_MOUSEMOVE=>app.media_pointer(Some(lp),false),
-                WM_MOUSELEAVE=>app.media_pointer(None,false),
+                WM_MOUSEMOVE => { app.media_pointer(Some(lp),false); app.hover_move(); }
+                WM_MOUSEWHEEL => app.navigation_wheel((wp >> 16) as u16 as i16),
+                WM_MOUSELEAVE => { app.media_pointer(None,false); app.hover_leave(); }
                 WM_LBUTTONUP => {
                     if app.moving.is_some() { let result=app.finish_move(true);app.record(result); }
-                    else if !app.suppress_release && !app.media_click(lp) { let result=app.toggle_explicit();app.record(result); }
+                    else {
+                        let pinned = app.hover_release();
+                        if !app.suppress_release && !app.media_click(lp) {
+                            if pinned {
+                                // Opened by hovering: this click keeps it, with the keyboard.
+                                app.focus_for_explicit_open();
+                                let result=app.frame();app.record(result);
+                            } else {
+                                app.live_open();
+                                app.alerts_click();
+                                let result=app.toggle_explicit();app.record(result);
+                            }
+                        }
+                    }
                     app.suppress_release=false;
                 }
-                OUTSIDE if app.moving.is_none() => {
+                OUTSIDE if app.moving.is_none() && !app.privacy_pending() => {
                     app.move_armed=false;
                     app.release_keyboard_focus(false);
                     let result=app.set_expanded(false); app.record(result);
                 }
                 WM_HOTKEY if wp==HOTKEY_ID as usize => {app.command(if app.visibility.manual {5}else{6});}
-                WM_HOTKEY if wp==CONCENTRATION_HOTKEY_ID as usize && app.concentration_hotkey => {app.command(9);}
                 SAVE_FAILED => {app.mode_error=Some("Impossible de sauvegarder la position. Elle reste utilisable pour cette session.".into());}
                 WM_TIMER if media_view::is_tick(wp) => {let result=app.media_tick();app.record(result);}
                 WM_TIMER if wp==media_view::FEEDBACK_TIMER=>{let result=app.media_feedback_tick();app.record(result);}
@@ -1175,6 +1319,31 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
                     let result = app.frame();
                     app.record(result);
                 }
+                WM_TIMER if wp == system_view::WAKE => app.system_tick(),
+                WM_TIMER if wp == alerts_view::ALERT => {let result=app.alerts_tick();app.record(result);}
+                privacy_view::ANSWERED => {let answer=privacy_view::Answer::from_code(lp);let result=app.privacy_answered(wp,answer);app.record(result);}
+                WM_TIMER if wp == privacy_view::EXPIRY => {let result=app.privacy_expire();app.record(result);}
+                WM_TIMER if wp == clipboard_view::EXPIRY => {let result=app.clipboard_expire();app.record(result);}
+                WM_WTSSESSION_CHANGE => {
+                    match wp as u32 {
+                        WTS_SESSION_LOCK => {
+                            app.ambient_close();
+                            let result=app.privacy_lock();app.record(result);
+                        }
+                        WTS_SESSION_UNLOCK => {
+                            app.environment();
+                            let result=app.alerts_unlocked();app.record(result);
+                        }
+                        _ => {}
+                    }
+                }
+                WM_TIMER if wp == alerts_view::PADLOCK => {let result=app.padlock_tick();app.record(result);}
+                WM_TIMER if wp == ambient_view::AMBIENT => {let result=app.ambient_tick();app.record(result);}
+                WM_TIMER if wp == lock_cover::TIMER => {let result=app.lock_tick();app.record(result);}
+                lock_cover::DONE => app.lock_done(),
+                ambient_view::CLOSE => { app.ambient_close(); let result=app.ambient_sync();app.record(result); }
+                WM_TIMER if wp == live_view::HOVER => {let result=app.hover_tick();app.record(result);}
+                WM_TIMER if wp == live_view::LIVE => {let result=app.frame();app.record(result);}
                 WM_TIMER if wp == FRAME => {
                     let result = app.frame();
                     app.record(result);
@@ -1189,6 +1358,11 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
                     app.environment();
                 }
                 WM_CONTEXTMENU => app.menu(),
+                WAKE => {
+                    if !app.transition.expanded {
+                        app.command(1);
+                    }
+                }
                 TRAY => match lp as u32 {
                     WM_RBUTTONUP | WM_CONTEXTMENU => app.menu(),
                     WM_LBUTTONUP => {
@@ -1206,6 +1380,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
         apply_pending_media();
         apply_pending_timer();
         apply_pending_launcher();
+        apply_pending_system();
+        apply_pending_clipboard();
+        apply_pending_shelf();
+        apply_pending_settings();
         if handled {
             0
         } else {
@@ -1243,6 +1421,123 @@ fn apply_pending_media() {
         }
     });
 }
+fn apply_pending_system() {
+    if !SYSTEM_PENDING.get() && POWER_PENDING.get() == 0 {
+        return;
+    }
+    APP.with(|cell| {
+        // A native menu keeps App borrowed: the flags survive until the outer dispatch ends.
+        if let Ok(mut state) = cell.try_borrow_mut()
+            && let Some(app) = state.as_mut()
+        {
+            let power = POWER_PENDING.replace(0);
+            if power != 0 {
+                app.system_power(power == 2);
+                if power == 2 {
+                    let result = app.clipboard_expire();
+                    app.record(result);
+                    let result = app.privacy_lock();
+                    app.record(result);
+                }
+                let result = app.alerts_power();
+                app.record(result);
+            }
+            if SYSTEM_PENDING.replace(false) {
+                let result = app.system_changed();
+                app.record(result);
+            }
+        }
+    });
+}
+
+fn apply_pending_clipboard() {
+    if CLIPBOARD_PENDING.get() == 0 {
+        return;
+    }
+    APP.with(|cell| {
+        if let Ok(mut state) = cell.try_borrow_mut()
+            && let Some(app) = state.as_mut()
+        {
+            let pending = CLIPBOARD_PENDING.replace(0);
+            if pending & 1 != 0 {
+                app.clipboard_update();
+            }
+            if pending & 2 != 0 {
+                let result = app.clipboard_changed();
+                app.record(result);
+            }
+        }
+    });
+}
+
+/// Copies the dropped paths at once; the handle is released before anything else.
+fn accept_drop(drop: HDROP) {
+    // SAFETY: the handle comes from WM_DROPFILES and is finished exactly once here.
+    unsafe {
+        let count = DragQueryFileW(drop, u32::MAX, null_mut(), 0);
+        for index in 0..count.min(shelf_view::BATCH as u32) {
+            let length = DragQueryFileW(drop, index, null_mut(), 0) as usize;
+            let mut buffer = vec![0u16; length + 1];
+            let copied = DragQueryFileW(drop, index, buffer.as_mut_ptr(), buffer.len() as u32);
+            if copied as usize == length
+                && let Ok(path) = String::from_utf16(&buffer[..length])
+            {
+                ADDED.with(|list| list.borrow_mut().push(path));
+            }
+        }
+        DragFinish(drop);
+    }
+}
+
+/// Runs the modal file dialog while App is free, so the island keeps animating.
+fn pick_files(folders: bool) {
+    if PICKING.replace(true) {
+        return;
+    }
+    let result = shelf_view::pick(folders);
+    PICKING.set(false);
+    match result {
+        Ok(paths) => {
+            ADDED.with(|list| list.borrow_mut().extend(paths));
+            apply_pending_shelf();
+        }
+        Err(error) => diagnostic(&format!("file dialog unavailable: {error}")),
+    }
+}
+
+fn apply_pending_shelf() {
+    if !SHELF_PENDING.get() && ADDED.with(|list| list.borrow().is_empty()) {
+        return;
+    }
+    APP.with(|cell| {
+        if let Ok(mut state) = cell.try_borrow_mut()
+            && let Some(app) = state.as_mut()
+        {
+            let added = ADDED.with(|list| std::mem::take(&mut *list.borrow_mut()));
+            app.shelf_add(added);
+            if SHELF_PENDING.replace(false) {
+                let result = app.shelf_changed();
+                app.record(result);
+            }
+        }
+    });
+}
+
+fn apply_pending_settings() {
+    if !SETTINGS_PENDING.get() {
+        return;
+    }
+    APP.with(|cell| {
+        if let Ok(mut state) = cell.try_borrow_mut()
+            && let Some(app) = state.as_mut()
+        {
+            SETTINGS_PENDING.set(false);
+            let result = app.settings_request();
+            app.record(result);
+        }
+    });
+}
+
 fn apply_pending_launcher() {
     if !LAUNCHER_PENDING.get() {
         return;
@@ -1316,7 +1611,9 @@ fn apply_pending_escape() {
         if let Some(app) = state.as_mut() {
             if app.moving.is_some() || app.move_armed {
                 app.move_armed = false;
-                let result = app.finish_move(false);
+                let result = app
+                    .finish_move(false)
+                    .and_then(|_| app.click_through_sync());
                 app.record(result);
                 if !app.transition.expanded {
                     app.release_keyboard_focus(true);
@@ -1383,6 +1680,11 @@ pub fn run() -> io::Result<()> {
         }
         if mutex_error == ERROR_ALREADY_EXISTS {
             CloseHandle(mutex);
+            // Launching again means "show me the island", not "do nothing".
+            let running = FindWindowW(CLASS, std::ptr::null());
+            if !running.is_null() {
+                PostMessageW(running, WAKE, 0, 0);
+            }
             return Ok(());
         }
         let instance = GetModuleHandleW(null_mut());
@@ -1420,6 +1722,9 @@ pub fn run() -> io::Result<()> {
         }
         WINDOW.store(hwnd as isize, Ordering::Relaxed);
         diagnostic(&format!("window={hwnd:?}"));
+        // Isolated sessions (tests, benches) are never greeted.
+        let first_run = settings_window::autostart_allowed()
+            && preferences::path().is_ok_and(|path| !path.exists());
         let result = match App::new(hwnd) {
             Ok(app) => {
                 diagnostic("app created");
@@ -1430,6 +1735,9 @@ pub fn run() -> io::Result<()> {
                 }
                 apply_pending_shell();
                 show_pending_mode_error();
+                if first_run {
+                    welcome();
+                }
                 let mut message = MSG::default();
                 let mut result = Ok(());
                 loop {
@@ -1442,7 +1750,7 @@ pub fn run() -> io::Result<()> {
                         result = Err(io::Error::last_os_error());
                         break;
                     }
-                    if launcher_editor::route(&message) {
+                    if launcher_editor::route(&message) || settings_window::route(&message) {
                         continue;
                     }
                     TranslateMessage(&message);
@@ -1451,6 +1759,10 @@ pub fn run() -> io::Result<()> {
                     apply_capture_lost();
                     apply_pending_shell();
                     apply_pending_media();
+                    apply_pending_system();
+                    apply_pending_clipboard();
+                    apply_pending_shelf();
+                    apply_pending_settings();
                     show_pending_mode_error();
                 }
                 APP.with(|cell| {
@@ -1470,12 +1782,43 @@ pub fn run() -> io::Result<()> {
         CAPTURE_LOST.set(false);
         SHELL_PENDING.set(false);
         MEDIA_PENDING.set(false);
+        SYSTEM_PENDING.set(false);
+        POWER_PENDING.set(0);
+        CLIPBOARD_PENDING.set(0);
+        SHELF_PENDING.set(false);
+        ADDED.with(|list| list.borrow_mut().clear());
+        SETTINGS_PENDING.set(false);
         SHELL_MESSAGE.set(0);
         DestroyWindow(hwnd);
         UnregisterClassW(CLASS, instance);
         CloseHandle(mutex);
         result
     }
+}
+
+const WELCOME: &str = "Dynamic Island est lancée, en haut au centre de l’écran.\n\n\
+• L’ouvrir : posez la souris dessus sans bouger, environ une seconde.\n\
+• Fermée, elle laisse passer vos clics vers la fenêtre située derrière.\n\
+• Menu, réglages et Quitter : clic droit sur son icône près de l’horloge \
+(elle peut être rangée derrière la flèche ^).\n\
+• La lancer avec Windows : Réglages › Général.";
+
+/// Once, on the very first launch. On its own thread: the island stays usable meanwhile.
+fn welcome() {
+    let _ = std::thread::Builder::new()
+        .name("island-welcome".into())
+        .spawn(|| {
+            let text: Vec<u16> = WELCOME.encode_utf16().chain(Some(0)).collect();
+            // SAFETY: NUL-terminated strings valid for synchronous MessageBoxW; no owner.
+            unsafe {
+                MessageBoxW(
+                    null_mut(),
+                    text.as_ptr(),
+                    w!("Bienvenue dans Dynamic Island"),
+                    MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND,
+                );
+            }
+        });
 }
 
 pub fn show_error(message: &str) {
@@ -1494,6 +1837,31 @@ pub fn show_error(message: &str) {
 #[cfg(test)]
 mod keyboard_tests {
     use super::*;
+
+    #[test]
+    fn the_menu_stays_short_and_reflects_the_modules() {
+        use island_core::modules::ModuleId;
+        let _guard = NATIVE_TEST_LOCK.lock().unwrap();
+        let mut app = App::for_window(null_mut());
+        app.settings.modules.set_enabled(ModuleId::Timer, false);
+        let menu = app.build_menu().unwrap();
+        // SAFETY: a menu built for this test and destroyed below, never shown.
+        unsafe {
+            // Eight entries and four separators at the first level.
+            assert_eq!(GetMenuItemCount(menu), 12);
+            let state = |id: u32| GetMenuState(menu, id, MF_BYCOMMAND);
+            for id in (10..=24).chain([1, 2, 6, 7, 8]) {
+                assert_ne!(state(id), u32::MAX, "command {id} is missing");
+            }
+            // Shown only while there is something to show.
+            assert_eq!(state(25), u32::MAX);
+            assert_eq!(state(5), u32::MAX);
+            assert_ne!(state(14) & MF_GRAYED, 0);
+            assert_eq!(state(15) & MF_CHECKED, 0);
+            assert_ne!(state(13) & MF_CHECKED, 0);
+            DestroyMenu(menu);
+        }
+    }
 
     #[test]
     fn tray_recovery_survives_reentrancy_and_stops_retrying() {

@@ -5,7 +5,7 @@ use std::{
 };
 
 pub const MAX_SESSIONS: usize = 32;
-pub const ART_SIDE: u32 = 160;
+pub const ART_SIDE: u32 = 600;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Playback {
     Playing,

@@ -1,2 +1,14 @@
 import Demo from '../../components/Demo';
-export default function Page(){return <main id="main" className="wide-page"><div className="page-heading"><div className="eyebrow">LE LABORATOIRE INTERACTIF</div><h1>À vous de jouer.</h1><p>Une simulation locale. Les vrais principes. Le vrai code.</p></div><Demo detailed/><p className="fineprint">Le navigateur ne contrôle aucune session Windows. Médias silencieux et raccourcis fictifs. Le rendu web ne certifie pas le comportement natif, le DPI ou le multi-écrans.</p></main>;}
+
+export default function Page() {
+  return (
+    <main id="main" className="wrap">
+      <div className="page-heading">
+        <h1>À vous de jouer.</h1>
+        <p className="lead">Un bureau fictif, les règles de l’application et son vrai code.</p>
+      </div>
+      <Demo/>
+      <p className="fineprint">Le navigateur ne contrôle rien sur votre ordinateur : musique silencieuse, fichiers et textes inventés, Windows Hello simulé. Les images de l’encoche sont dessinées par l’application ; la page web ne certifie pas son comportement natif.</p>
+    </main>
+  );
+}

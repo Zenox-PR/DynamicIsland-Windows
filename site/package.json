@@ -20,6 +20,5 @@
     "@types/react-dom": "19.3.0",
     "typescript": "7.0.2"
   },
-  "type": "module",
-  "license": "PolyForm-Noncommercial-1.0.0"
+  "type": "module"
 }
