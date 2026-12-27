@@ -1,4 +1,5 @@
-:HL["/DynamicIsland-Windows/_next/static/chunks/3psaqnbpl1oaz.css","style"]
+:HL["/DynamicIsland-Windows/_next/static/chunks/2r3fay792am4m.css","style"]
+:HL["/DynamicIsland-Windows/galet.svg","image"]
 2:[["children",{"s":"__PAGE__","h":160}]]
 1:[["children",{"s":"histoire","h":96,"c":"$Q2"}]]
-0:{"b":"ipsYAY35asH3CtSC3VvHq","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
+0:{"b":"V7YxbBus-zynz7YrGBQX5","t":{"t":{"s":"","h":80,"c":"$Q1"}}}

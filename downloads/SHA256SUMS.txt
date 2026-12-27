@@ -1,2 +1,2 @@
-7da3dbece057bfb35084c80015848afe8cba23d4bc2d1bbc5887e0157cdaab25  DynamicIsland-0.1.0-installation.exe
-9b346916405d21801dd3c9d2a320c602708cc5404fc34d78147278a870a8b1a6  DynamicIsland-0.1.0-windows-x64.zip
+fe52e008045410a2270e1a608caa657449b3bfa4f6fc968aff6d06ef1478998d  Galet-0.2.0-installation.exe
+200200e666d7d85024e1694d28bef7e8f7c4553ed7386a80ac12f5c6fb1c8350  Galet-0.2.0-windows-x64.zip
