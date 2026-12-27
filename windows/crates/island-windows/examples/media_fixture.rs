@@ -12,7 +12,7 @@ use windows::{
     Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize},
     core::{HSTRING, Result},
 };
-const PREFIX: &str = "DynamicIsland TEST ONLY ";
+const PREFIX: &str = "Galet TEST ONLY ";
 struct Fixture {
     player: MediaPlayer,
     controls: SystemMediaTransportControls,
@@ -159,7 +159,7 @@ fn run() -> Result<()> {
         .and_then(|i| args.get(i + 1))
         .map(String::as_str)
         .unwrap_or("A");
-    let app_id: Vec<u16> = format!("DynamicIsland.Test.Media.{name}")
+    let app_id: Vec<u16> = format!("Galet.Test.Media.{name}")
         .encode_utf16()
         .chain(Some(0))
         .collect();

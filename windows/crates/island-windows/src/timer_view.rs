@@ -106,7 +106,7 @@ impl App {
                 info.dwInfoFlags = NIIF_INFO | NIIF_NOSOUND | NIIF_RESPECT_QUIET_TIME;
                 info.szInfo.fill(0);
                 info.szInfoTitle.fill(0);
-                let title: Vec<u16> = "Dynamic Island — terminé".encode_utf16().collect();
+                let title: Vec<u16> = "Galet — terminé".encode_utf16().collect();
                 info.szInfoTitle[..title.len()].copy_from_slice(&title);
                 let text: Vec<u16> = format!(
                     "{} terminé. Retrouvez le minuteur dans l'encoche.",

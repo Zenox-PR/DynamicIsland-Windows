@@ -25,7 +25,7 @@ try {
 } finally {
     $env:CARGO_ENCODED_RUSTFLAGS, $env:CARGO_TARGET_DIR = $saved
 }
-$exe = Join-Path $repo "target\dist\$triple\release\dynamic-island.exe"
+$exe = Join-Path $repo "target\dist\$triple\release\galet.exe"
 
 # Refuse to package a program that needs a runtime or names this PC's user.
 $bytes = [IO.File]::ReadAllBytes($exe)
@@ -39,7 +39,7 @@ foreach ($forbidden in 'VCRUNTIME', 'api-ms-win-crt', $env:USERPROFILE, "Users\$
     }
 }
 
-$stage = Join-Path $repo 'target\dist\package\DynamicIsland'
+$stage = Join-Path $repo 'target\dist\package\Galet'
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item $exe $stage
@@ -71,7 +71,7 @@ foreach ($line in $crates) {
     }
     $listed += "- $name ($licence)"
 }
-$notices = @('Third-party code included in dynamic-island.exe', '', 'Rust crates:') + $listed +
+$notices = @('Third-party code included in galet.exe', '', 'Rust crates:') + $listed +
     @('', 'The Rust standard library (MIT OR Apache-2.0): see LICENCES-RUST.html.')
 foreach ($text in $licences.Keys) {
     $notices += '', ('=' * 72), ('Applies to: ' + ($licences[$text] -join ', ')), ('=' * 72), $text
@@ -82,15 +82,15 @@ Copy-Item (Join-Path (rustc --print sysroot) 'share\doc\rust\COPYRIGHT-library.h
 
 $dist = Join-Path $repo 'dist'
 New-Item -ItemType Directory -Force $dist | Out-Null
-$zip = Join-Path $dist "DynamicIsland-$version-windows-x64.zip"
+$zip = Join-Path $dist "Galet-$version-windows-x64.zip"
 Compress-Archive -Path $stage -DestinationPath $zip -Force
 $iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
     "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" |
     Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw 'Inno Setup 6 (ISCC.exe) not found' }
-& $iscc /Qp "/DAppVersion=$version" "/DSourceDir=$stage" "/DOutputDir=$dist" installer\dynamic-island.iss
+& $iscc /Qp "/DAppVersion=$version" "/DSourceDir=$stage" "/DOutputDir=$dist" installer\galet.iss
 if ($LASTEXITCODE) { throw 'ISCC failed' }
-$setup = Join-Path $dist "DynamicIsland-$version-installation.exe"
+$setup = Join-Path $dist "Galet-$version-installation.exe"
 
 $sums = foreach ($file in $setup, $zip) {
     '{0}  {1}' -f (Get-FileHash $file -Algorithm SHA256).Hash.ToLower(), (Split-Path $file -Leaf)

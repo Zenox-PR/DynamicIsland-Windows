@@ -28,7 +28,7 @@ public static class FloatingChecks {
 }
 '@
 [void][FloatingChecks]::SetThreadDpiAwarenessContext([IntPtr](-4))
-$exe=Join-Path $root 'target/release/dynamic-island.exe'
+$exe=Join-Path $root 'target/release/galet.exe'
 if(Get-Process | Where-Object {$_.Path -eq $exe}) {throw 'Prototype already running; no duplicate launched.'}
 if([FloatingChecks]::FindWindow('DynamicIsland.WorkspaceReservation',$null) -ne [IntPtr]::Zero){throw 'An old AppBar is still present; close its owning project process normally first.'}
 $evidence=Join-Path $root ('artifacts/floating-'+(Get-Date -Format 'yyyyMMdd-HHmmss'))
@@ -53,7 +53,7 @@ $prototype=$null;$fixture=$null
 try {
  $prototype=Start-Process -FilePath $exe -WindowStyle Hidden -PassThru
  Start-Sleep -Seconds 1
- $h=OwnWindow 'DynamicIsland.Native.Prototype' $prototype
+ $h=OwnWindow 'Galet.Native' $prototype
  Check 'No AppBar at startup' ([FloatingChecks]::FindWindow('DynamicIsland.WorkspaceReservation',$null) -eq [IntPtr]::Zero) ''
  Check 'Work area unchanged at startup' ([FloatingChecks]::Work() -eq $before) ([FloatingChecks]::Work())
  $fixture=Start-Process -FilePath (Join-Path $root 'target/release/examples/desktop_fixture.exe') -ArgumentList '--maximized' -WindowStyle Hidden -PassThru
@@ -101,7 +101,7 @@ try {
  [IO.File]::WriteAllText($env:ISLAND_SETTINGS_PATH,$settings)
  $prototype=Start-Process -FilePath $exe -ArgumentList '--integrated' -WindowStyle Hidden -PassThru
  Start-Sleep -Seconds 1
- $h=OwnWindow 'DynamicIsland.Native.Prototype' $prototype
+ $h=OwnWindow 'Galet.Native' $prototype
  $edge=[FloatingChecks]::Bounds($h).ToString()
  Check 'Saved edge position loaded' ($edge -ne $initial) $edge
  Check 'Retired integrated switch reserves nothing' ([FloatingChecks]::Work() -eq $before -and [FloatingChecks]::FindWindow('DynamicIsland.WorkspaceReservation',$null) -eq [IntPtr]::Zero) ''

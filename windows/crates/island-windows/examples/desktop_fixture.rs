@@ -20,7 +20,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             WM_APP if wp == 7 => {
                 // Test-only handshake: grant activation only to the known prototype
                 // HWND's process, never ASFW_ANY and never from the shipped product.
-                let island = FindWindowW(w!("DynamicIsland.Native.Prototype"), std::ptr::null());
+                let island = FindWindowW(w!("Galet.Native"), std::ptr::null());
                 let mut pid = 0;
                 if !island.is_null() {
                     GetWindowThreadProcessId(island, &mut pid);
@@ -32,7 +32,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             WM_TIMER if wp == 2 => {
                 KillTimer(hwnd, 2);
-                let island = FindWindowW(w!("DynamicIsland.Native.Prototype"), std::ptr::null());
+                let island = FindWindowW(w!("Galet.Native"), std::ptr::null());
                 let desired = MEASURE_STATE.load(Ordering::Relaxed);
                 let mut bounds = RECT::default();
                 if !island.is_null()
@@ -127,7 +127,7 @@ fn main() {
         let hwnd = CreateWindowExW(
             0,
             class.lpszClassName,
-            w!("Banc de test Dynamic Island"),
+            w!("Banc de test Galet"),
             WS_OVERLAPPEDWINDOW,
             120,
             120,

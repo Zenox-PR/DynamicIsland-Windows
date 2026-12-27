@@ -4,7 +4,7 @@ use std::{env, fs, path::PathBuf, process::Command};
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=assets/dynamic-island.ico");
+    println!("cargo:rerun-if-changed=assets/galet.ico");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
@@ -14,7 +14,7 @@ fn main() {
     };
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest dir"));
-    let icon = manifest.join("assets/dynamic-island.ico");
+    let icon = manifest.join("assets/galet.ico");
     let number = |name: &str| env::var(name).expect("version");
     let version = number("CARGO_PKG_VERSION");
     let parts = format!(
@@ -37,12 +37,12 @@ BEGIN
     BLOCK "040c04b0"
     BEGIN
       VALUE "CompanyName", "Zenox-PR"
-      VALUE "FileDescription", "Dynamic Island"
+      VALUE "FileDescription", "Galet"
       VALUE "FileVersion", "{version}"
-      VALUE "InternalName", "dynamic-island"
+      VALUE "InternalName", "galet"
       VALUE "LegalCopyright", "Copyright 2026 Zenox-PR. PolyForm Noncommercial 1.0.0"
-      VALUE "OriginalFilename", "dynamic-island.exe"
-      VALUE "ProductName", "Dynamic Island"
+      VALUE "OriginalFilename", "galet.exe"
+      VALUE "ProductName", "Galet"
       VALUE "ProductVersion", "{version}"
     END
   END

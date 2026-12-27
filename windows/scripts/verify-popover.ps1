@@ -2,7 +2,7 @@
 param([int]$MeasureSeconds=60,[int]$ResourceCycles=20,[switch]$Navigation,[switch]$Timers,[int]$ActivationWaitSeconds=0)
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$exe=Join-Path $root 'target/release/dynamic-island.exe'
+$exe=Join-Path $root 'target/release/galet.exe'
 if(Get-Process | Where-Object {$_.Path -like "$root\*"}){throw 'Project process already active'}
 Add-Type -TypeDefinition @'
 using System;
@@ -35,7 +35,7 @@ if($Timers){[IO.File]::WriteAllText($env:ISLAND_SETTINGS_PATH,"version=4`nmonito
 $checks=[Collections.Generic.List[object]]::new()
 $samples=[Collections.Generic.List[object]]::new()
 function Pause {Start-Sleep -Milliseconds 250}
-function Pop {return [PopChecks]::Own('DynamicIsland.MediaPopover',$p.Id)}
+function Pop {return [PopChecks]::Own('Galet.MediaPopover',$p.Id)}
 function Command([int]$id){
  if($id -in @(1,10,11,12,14)){[PopChecks]::Send($f,0x8000,7);Start-Sleep -Milliseconds 30}
  [PopChecks]::Send($h,0x111,$id);Pause
@@ -78,13 +78,13 @@ try {
  [void][PopChecks]::ShowWindow($f,1)
  [void][PopChecks]::SetForegroundWindow($f)
  if([PopChecks]::GetForegroundWindow() -ne $f -and $ActivationWaitSeconds -gt 0){
-  Write-Output 'WAIT: Click the Banc de test Dynamic Island window to grant normal foreground activation.'
+  Write-Output 'WAIT: Click the Banc de test Galet window to grant normal foreground activation.'
   $activationWatch=[Diagnostics.Stopwatch]::StartNew()
   while([PopChecks]::GetForegroundWindow() -ne $f -and $activationWatch.Elapsed.TotalSeconds -lt [math]::Min($ActivationWaitSeconds,180)){Start-Sleep -Milliseconds 250}
  }
  if([PopChecks]::GetForegroundWindow() -ne $f){throw 'Fixture not foreground; native test cannot proceed without user activation.'}
  $p=Start-Process $exe -WindowStyle Hidden -PassThru
- for($i=0;$i -lt 50;$i++){$h=[PopChecks]::Own('DynamicIsland.Native.Prototype',$p.Id);if($h -ne [IntPtr]::Zero){break};Start-Sleep -Milliseconds 100}
+ for($i=0;$i -lt 50;$i++){$h=[PopChecks]::Own('Galet.Native',$p.Id);if($h -ne [IntPtr]::Zero){break};Start-Sleep -Milliseconds 100}
  if($h -eq [IntPtr]::Zero){throw 'Main HWND missing'}
  Start-Sleep -Seconds 2
  Command 10;$pop=Pop
@@ -131,7 +131,7 @@ try {
   Command 2
   Check 'Shutdown with disabled module' ($p.WaitForExit(5000))
   $p=Start-Process $exe -WindowStyle Hidden -PassThru
-  for($i=0;$i -lt 50;$i++){$h=[PopChecks]::Own('DynamicIsland.Native.Prototype',$p.Id);if($h -ne [IntPtr]::Zero){break};Start-Sleep -Milliseconds 100}
+  for($i=0;$i -lt 50;$i++){$h=[PopChecks]::Own('Galet.Native',$p.Id);if($h -ne [IntPtr]::Zero){break};Start-Sleep -Milliseconds 100}
   Pause
   Command 10
   Check 'Disabled module preserved after restart' ((Pop) -eq [IntPtr]::Zero -and (Saved) -match 'media_enabled=false')
@@ -207,7 +207,7 @@ try {
  Command 2
  Check 'Normal shutdown without residual process' ($p.WaitForExit(5000))
 } finally {
- if($p -and -not $p.HasExited){$owned=[PopChecks]::Own('DynamicIsland.Native.Prototype',$p.Id);if($owned -ne [IntPtr]::Zero){[PopChecks]::Send($owned,0x10)}}
+ if($p -and -not $p.HasExited){$owned=[PopChecks]::Own('Galet.Native',$p.Id);if($owned -ne [IntPtr]::Zero){[PopChecks]::Send($owned,0x10)}}
  if($fixture -and -not $fixture.HasExited){$owned=[PopChecks]::Own('IslandTestFixture',$fixture.Id);if($owned -ne [IntPtr]::Zero){[PopChecks]::Send($owned,0x10)}}
  foreach($proc in @($p,$fixture)){if($proc -and -not $proc.HasExited){[void]$proc.CloseMainWindow();if(-not $proc.WaitForExit(5000)){Write-Warning "Normal close failed: $($proc.Id)"}}}
  $samples | Export-Csv (Join-Path $dir 'samples.csv') -NoTypeInformation

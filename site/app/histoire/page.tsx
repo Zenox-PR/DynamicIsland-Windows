@@ -14,6 +14,7 @@ const RECENT = [
   ['La musique en grand', 'Pochette en plein écran après une minute d’absence, et en option sur l’écran verrouillé.'],
   ['Réglages et menus', 'Une fenêtre de réglages à la manière d’un Mac, et des menus sombres.'],
   ['Une version à installer', 'Un installateur sans droits administrateur et un ZIP, à télécharger depuis l’accueil.'],
+  ['Galet', 'L’application prend son nom et son logo.'],
 ];
 
 export default function Page() {

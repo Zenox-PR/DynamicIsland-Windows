@@ -1,4 +1,4 @@
-# Application native — Dynamic Island Windows
+# Application native — Galet
 
 [Accueil du dépôt](../README.md) · [Site de démonstration](../site/README.md)
 
@@ -15,7 +15,7 @@ Prérequis : Windows 11 x64, Rust stable compatible avec `rust-version = 1.99`, 
 ```powershell
 cd windows
 cargo build --release --locked
-.\target\release\dynamic-island.exe
+.\target\release\galet.exe
 ```
 
 Les fichiers à distribuer se construisent avec `scripts/package.ps1` (Inno Setup 6) : voir [distribution](docs/distribution.md).

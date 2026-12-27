@@ -1,4 +1,8 @@
-# Dynamic Island pour Windows
+<img src="site/public/galet.svg" alt="Logo Galet" width="96">
+
+# Galet pour Windows
+
+Anciennement « Dynamic Island ».
 
 **[Télécharger pour Windows 11](https://zenox-pr.github.io/DynamicIsland-Windows/#telecharger)** · [Essayer en ligne](https://zenox-pr.github.io/DynamicIsland-Windows/demo/)
 
@@ -39,7 +43,7 @@ La présentation, un bureau manipulable qui imite l'encoche, l'architecture et d
 
 ## État
 
-Première version, 0.1.0. Tests automatiques : 117 tests Rust réussis (2 ignorés), 7 tests Node et 33 contrôles navigateur. Installation, mise à jour et désinstallation essayées sur une seule machine. Voir les [limites de la distribution](windows/docs/distribution.md) et les [documents techniques](windows/docs/).
+Version 0.2.0. Tests automatiques : 118 tests Rust réussis (2 ignorés), 7 tests Node et 33 contrôles navigateur. Installation, mise à jour et désinstallation essayées sur une seule machine. Voir les [limites de la distribution](windows/docs/distribution.md) et les [documents techniques](windows/docs/).
 
 ## Licence — usage non commercial
 

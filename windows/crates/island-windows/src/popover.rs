@@ -5,7 +5,7 @@ use island_core::{
     selector::{Choice, Selector},
 };
 use island_ui::popover as layout;
-const CLASS_NAME: windows_sys::core::PCWSTR = w!("DynamicIsland.MediaPopover");
+const CLASS_NAME: windows_sys::core::PCWSTR = w!("Galet.MediaPopover");
 pub(super) const EVENT: u32 = WM_APP + 20;
 const MOVE: u32 = EVENT;
 const DOWN: u32 = EVENT + 1;
@@ -60,7 +60,7 @@ impl Popup {
             let hwnd = CreateWindowExW(
                 WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
                 CLASS_NAME,
-                w!("Dynamic Island — lecteurs"),
+                w!("Galet — lecteurs"),
                 WS_POPUP,
                 anchor.left,
                 anchor.top,

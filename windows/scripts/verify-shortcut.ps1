@@ -1,7 +1,7 @@
 # Bounded native registration/dispatch test; no physical/global input injection.
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$exe=Join-Path $root 'target/release/dynamic-island.exe'
+$exe=Join-Path $root 'target/release/galet.exe'
 if(Get-Process | Where-Object {$_.Path -eq $exe}){throw 'Close the project instance before shortcut test.'}
 Add-Type -TypeDefinition @'
 using System;
@@ -14,7 +14,7 @@ public static class IslandShortcutCheck {
  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h,uint msg,IntPtr w,IntPtr l);
  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);
  public static bool Available(){bool ok=RegisterHotKey(IntPtr.Zero,0x6134,0x4000|2|4,0x79);if(ok)UnregisterHotKey(IntPtr.Zero,0x6134);return ok;}
- public static IntPtr Own(uint pid){var h=FindWindow("DynamicIsland.Native.Prototype",null);uint p;GetWindowThreadProcessId(h,out p);return p==pid?h:IntPtr.Zero;}
+ public static IntPtr Own(uint pid){var h=FindWindow("Galet.Native",null);uint p;GetWindowThreadProcessId(h,out p);return p==pid?h:IntPtr.Zero;}
  public static void Dispatch(IntPtr h){PostMessage(h,0x312,new IntPtr(1),IntPtr.Zero);}
 }
 '@

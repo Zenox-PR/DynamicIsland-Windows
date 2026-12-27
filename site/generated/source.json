@@ -42,7 +42,7 @@
     "code": "    pub fn command(&self, id: u64, generation: u64, command: Command) -> bool {\n        let mut i = self.shared.input.lock().unwrap();\n        if i.command.is_some()\n            || i.stop\n            || i.disabled\n            || self.shared.busy.swap(true, Ordering::AcqRel)\n        {\n            return false;\n        }\n        i.command = Some(PendingCommand {\n            id,\n            generation,\n            action: command,\n            epoch: self.shared.epoch.load(Ordering::Acquire),\n        });\n        self.shared.wake.notify_one();\n        true\n    }",
     "title": "Contrôler un média",
     "description": "Le worker reçoit une commande bornée avec identité et génération. Ici, les commandes agissent exclusivement sur des sessions fictives et silencieuses.",
-    "sha256": "f42108eec6df63242f5dd7a855049e96a0c4a9a5113dacfc293f8f119e668fe2"
+    "sha256": "23fe4e215a45f078945b48dc48d43f2493dad220ed95396e2db20b163d47fbfa"
   },
   {
     "id": "selection",
@@ -87,6 +87,6 @@
     "code": "pub fn dimensions(progress: f64, scale: f64) -> (i32, i32, f64) {\n    let p = progress.clamp(0.0, 1.08); // the opening spring goes slightly past\n    (\n        ((COMPACT.0 as f64 + (EXPANDED.0 - COMPACT.0) as f64 * p) * scale).round() as i32,\n        ((COMPACT.1 as f64 + (EXPANDED.1 - COMPACT.1) as f64 * p) * scale).round() as i32,\n        (16.0 + 14.0 * p) * scale,\n    )\n}",
     "title": "Dessiner la forme",
     "description": "La largeur, la hauteur et le rayon suivent la même progression. Compact : 172 × 32 DIP ; déplié : 384 × 168 DIP.",
-    "sha256": "3aa9977704dca403dc27c7b660d0073550eb6ac1f5b123e732ea0c73e01c6935"
+    "sha256": "78a03617e663e3a2b1f639caa15a91265b252ba5f937605f68a88c2fdf8247ba"
   }
 ]

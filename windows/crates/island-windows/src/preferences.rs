@@ -394,8 +394,20 @@ pub fn path() -> io::Result<PathBuf> {
         return Ok(p.into());
     }
     std::env::var_os("LOCALAPPDATA")
-        .map(|p| PathBuf::from(p).join("DynamicIsland/settings.ini"))
+        .map(|p| data_folder(&PathBuf::from(p), !cfg!(test)).join("settings.ini"))
         .ok_or_else(|| io::Error::other("LOCALAPPDATA absent"))
+}
+/// `%LOCALAPPDATA%\Galet`. The folder bore the application's first name: it is renamed once.
+fn data_folder(local: &std::path::Path, migrate: bool) -> PathBuf {
+    let folder = local.join("Galet");
+    if migrate && !folder.exists() {
+        let former = local.join("DynamicIsland");
+        // A rename that fails (folder in use) keeps the former one: nothing is lost.
+        if former.is_dir() && std::fs::rename(&former, &folder).is_err() {
+            return former;
+        }
+    }
+    folder
 }
 pub fn load(path: &std::path::Path) -> io::Result<Settings> {
     match std::fs::metadata(path) {
@@ -501,6 +513,24 @@ impl Drop for Writer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn data_saved_under_the_former_name_follows() {
+        let local = std::env::temp_dir().join(format!("galet-folder-test-{}", std::process::id()));
+        let (former, folder) = (local.join("DynamicIsland"), local.join("Galet"));
+        std::fs::create_dir_all(&former).unwrap();
+        std::fs::write(former.join("settings.ini"), "kept").unwrap();
+        assert_eq!(data_folder(&local, true), folder);
+        assert!(!former.exists());
+        assert_eq!(
+            std::fs::read_to_string(folder.join("settings.ini")).unwrap(),
+            "kept"
+        );
+        // Once the new folder exists, an older one is left alone.
+        std::fs::create_dir_all(&former).unwrap();
+        assert_eq!(data_folder(&local, true), folder);
+        assert!(former.exists());
+        std::fs::remove_dir_all(local).unwrap();
+    }
     #[test]
     fn bounded_preferences_and_shortcuts() {
         let s = Settings {

@@ -18,7 +18,7 @@ const RETRY_MS: u32 = 15_000;
 const WATCH_MS: u32 = 200;
 /// The menu click that opened it must not close it.
 const GRACE_MS: u32 = 700;
-const CLASS: windows_sys::core::PCWSTR = w!("DynamicIsland.Ambient");
+const CLASS: windows_sys::core::PCWSTR = w!("Galet.Ambient");
 
 #[derive(Clone, Debug)]
 pub(super) struct Content {
@@ -251,7 +251,7 @@ impl App {
             let window = CreateWindowExW(
                 WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
                 CLASS,
-                w!("Dynamic Island — lecture en cours"),
+                w!("Galet — lecture en cours"),
                 WS_POPUP,
                 area.left,
                 area.top,

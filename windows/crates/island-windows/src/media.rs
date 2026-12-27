@@ -923,7 +923,7 @@ mod tests {
         // Hidden owned HWND only; proves the coalesced data survives a reentrant notification.
         unsafe {
             let instance = GetModuleHandleW(std::ptr::null());
-            let class = w!("DynamicIsland.Test.MediaPending");
+            let class = w!("Galet.Test.MediaPending");
             let descriptor = WNDCLASSW {
                 lpfnWndProc: Some(crate::window_proc),
                 hInstance: instance,

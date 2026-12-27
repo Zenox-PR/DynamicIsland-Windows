@@ -16,7 +16,7 @@ pub const BORDER: u32 = 0x1c1c1e;
 pub const TEXT: [u32; 4] = [0xffffff, 0x98989d, 0x98989d, 0xe5e5ea];
 pub const FONT_SIZES: [f64; 4] = [18.0, 12.0, 11.0, 10.0];
 pub const LABELS: [&str; 4] = [
-    "Dynamic Island",
+    "Galet",
     "Un espace calme, à portée de clic.",
     "Cliquer pour replier",
     "Échap",

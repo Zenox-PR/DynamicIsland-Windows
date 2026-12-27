@@ -186,7 +186,9 @@ thread_local! {
 }
 
 const RUN_KEY: windows_sys::core::PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
-const RUN_VALUE: windows_sys::core::PCWSTR = w!("DynamicIsland");
+const RUN_VALUE: windows_sys::core::PCWSTR = w!("Galet");
+/// The startup value written while the application was called Dynamic Island.
+const FORMER_RUN_VALUE: windows_sys::core::PCWSTR = w!("DynamicIsland");
 
 /// Isolated sessions (tests, benches) never read or write the startup entry.
 pub(super) fn autostart_allowed() -> bool {
@@ -196,12 +198,22 @@ fn autostart_command(executable: &str) -> String {
     format!("\"{executable}\"")
 }
 pub(super) fn autostart_enabled() -> bool {
+    has_run_value(RUN_VALUE)
+}
+/// Carries a startup entry written under the former name over to this program.
+pub(super) fn adopt_former_autostart() {
+    if autostart_allowed() && has_run_value(FORMER_RUN_VALUE) && set_autostart(true).is_ok() {
+        // SAFETY: removes only our own former value, after the new one is written.
+        unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, FORMER_RUN_VALUE) };
+    }
+}
+fn has_run_value(name: windows_sys::core::PCWSTR) -> bool {
     // SAFETY: existence query only, no buffer.
     unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
             RUN_KEY,
-            RUN_VALUE,
+            name,
             RRF_RT_REG_SZ,
             null_mut(),
             null_mut(),
@@ -993,10 +1005,14 @@ fn create(parent: HWND, values: &Values, visible: bool) -> io::Result<()> {
     // SAFETY: class, controls and GDI objects are owned by this thread until WM_NCDESTROY.
     unsafe {
         let instance = GetModuleHandleW(null_mut());
-        let class = w!("DynamicIsland.Settings");
+        let class = w!("Galet.Settings");
         let descriptor = WNDCLASSW {
             lpfnWndProc: Some(proc),
             hInstance: instance,
+            hIcon: LoadIconW(
+                GetModuleHandleW(std::ptr::null()),
+                std::ptr::without_provenance(1),
+            ),
             lpszClassName: class,
             hCursor: LoadCursorW(null_mut(), IDC_ARROW),
             ..Default::default()
@@ -1008,7 +1024,7 @@ fn create(parent: HWND, values: &Values, visible: bool) -> io::Result<()> {
         let hwnd = CreateWindowExW(
             WS_EX_CONTROLPARENT,
             class,
-            w!("Dynamic Island — Réglages"),
+            w!("Galet — Réglages"),
             style,
             CW_USEDEFAULT,
             CW_USEDEFAULT,

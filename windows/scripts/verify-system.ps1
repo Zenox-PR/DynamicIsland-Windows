@@ -2,7 +2,7 @@
 param([int]$MeasureSeconds = 60)
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$exe = Join-Path $root 'target/release/dynamic-island.exe'
+$exe = Join-Path $root 'target/release/galet.exe'
 if (Get-Process | Where-Object { $_.Path -like "$root\*" }) { throw 'Project process already active' }
 Add-Type -TypeDefinition @'
 using System;
@@ -41,7 +41,7 @@ function WriteSettings([string]$cpu, [string]$memory, [string]$battery, [string]
 }
 function Start-Island {
   $script:p = Start-Process $exe -WindowStyle Hidden -PassThru
-  for ($i = 0; $i -lt 50; $i++) { $script:h = [SystemChecks]::Own('DynamicIsland.Native.Prototype', $p.Id); if ($h -ne [IntPtr]::Zero) { break }; Start-Sleep -Milliseconds 100 }
+  for ($i = 0; $i -lt 50; $i++) { $script:h = [SystemChecks]::Own('Galet.Native', $p.Id); if ($h -ne [IntPtr]::Zero) { break }; Start-Sleep -Milliseconds 100 }
   if ($h -eq [IntPtr]::Zero) { throw 'Prototype HWND missing' }
   Start-Sleep -Milliseconds 800
 }
@@ -106,7 +106,7 @@ try {
 }
 finally {
   if ($p -and -not $p.HasExited) {
-    $owned = [SystemChecks]::Own('DynamicIsland.Native.Prototype', $p.Id)
+    $owned = [SystemChecks]::Own('Galet.Native', $p.Id)
     if ($owned -ne [IntPtr]::Zero) { [SystemChecks]::Send($owned, 0x10); if (-not $p.WaitForExit(5000)) { Write-Warning 'Normal shutdown timed out' } }
   }
   @{Checks = $checks; Measurements = $summaries; Sha256 = (Get-FileHash $exe).Hash; LogicalProcessors = [Environment]::ProcessorCount; Note = 'Own HWND messages only; no physical-input certification.' } |

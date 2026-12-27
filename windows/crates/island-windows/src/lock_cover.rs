@@ -723,7 +723,7 @@ mod tests {
         std::fs::write(dir.join("before.img"), &before).unwrap();
         let cover = |title: &str, shade: u8| Cover {
             title: title.into(),
-            artist: "Essai Dynamic Island".into(),
+            artist: "Essai Galet".into(),
             art: Arc::new(Artwork {
                 width: 2,
                 height: 2,

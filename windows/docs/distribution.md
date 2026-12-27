@@ -2,6 +2,8 @@
 
 État au 27 décembre 2026. Fichiers téléchargeables construits en local ; aucune publication, aucun certificat.
 
+L’application s’appelle **Galet** depuis la 0.2.0. Une installation « Dynamic Island » 0.1.0 est remplacée par l’installateur, et ses réglages sont repris au premier lancement.
+
 ## Construire les fichiers
 
 `powershell -ExecutionPolicy Bypass -File scripts/package.ps1` (Inno Setup 6 nécessaire, ici la 6.7.3 installée par utilisateur avec winget). Le script produit dans `dist/` l'installateur, un ZIP sans installation et `SHA256SUMS.txt`, puis les copie dans `site/public/downloads/`.
@@ -11,7 +13,7 @@ Il compile à part (`target/dist/`) avec l'exécution C liée en statique, sans 
 ## Ce qu'obtient une personne
 
 - Windows 11 64 bits (`MinVersion=10.0.22000`) : les polices utilisées n'existent pas sous Windows 10.
-- Installation par utilisateur dans `%LOCALAPPDATA%\Programs\Dynamic Island`, sans droits administrateur ; raccourci du menu Démarrer ; une île ouverte est quittée proprement avant une mise à jour ou la désinstallation.
+- Installation par utilisateur dans `%LOCALAPPDATA%\Programs\Galet`, sans droits administrateur ; raccourci du menu Démarrer ; une île ouverte est quittée proprement avant une mise à jour ou la désinstallation.
 - Premier lancement : message de bienvenue ; raccourcis par défaut limités à ce qui est présent sur le PC. Relancer l'application ouvre l'île déjà lancée.
 - Désinstallation : retire le programme, le raccourci et l'entrée « Lancer avec Windows » de cette installation ; les données ne sont supprimées que si la personne répond Oui.
 
@@ -19,7 +21,7 @@ L'exécutable n'est **pas signé** : SmartScreen peut avertir, et le Contrôle i
 
 ## Fichiers et données
 
-Dans `%LOCALAPPDATA%\DynamicIsland` : `settings.ini`, `shortcuts.ini`, `files.ini`, et `lockscreen\` si la pochette sur l'écran de verrouillage a été utilisée (copie de votre image). Version ZIP : décocher « Lancer avec Windows », quitter par l'icône système, supprimer le dossier. Les fichiers référencés ne sont pas concernés.
+Dans `%LOCALAPPDATA%\Galet` : `settings.ini`, `shortcuts.ini`, `files.ini`, et `lockscreen\` si la pochette sur l'écran de verrouillage a été utilisée (copie de votre image). Version ZIP : décocher « Lancer avec Windows », quitter par l'icône système, supprimer le dossier. Les fichiers référencés ne sont pas concernés.
 
 ## Vérifié le 27 décembre, sur une seule machine
 

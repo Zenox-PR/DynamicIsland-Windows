@@ -58,7 +58,7 @@ use windows_sys::{
     w,
 };
 
-const CLASS: windows_sys::core::PCWSTR = w!("DynamicIsland.Native.Prototype");
+const CLASS: windows_sys::core::PCWSTR = w!("Galet.Native");
 const TRAY: u32 = WM_APP + 1;
 /// Posted by a second launch so that the running island shows itself.
 const WAKE: u32 = WM_APP + 4;
@@ -212,7 +212,7 @@ impl App {
             app.tray.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
             app.tray.uCallbackMessage = TRAY;
             app.tray.hIcon = app.icon;
-            let tip: Vec<u16> = "Dynamic Island — clic pour ouvrir".encode_utf16().collect();
+            let tip: Vec<u16> = "Galet — clic droit pour le menu".encode_utf16().collect();
             app.tray.szTip[..tip.len()].copy_from_slice(&tip);
             if Shell_NotifyIconW(NIM_ADD, &app.tray) == 0 {
                 return Err(io::Error::other(
@@ -1635,6 +1635,22 @@ fn apply_pending_escape() {
 }
 
 unsafe fn make_icon() -> io::Result<HICON> {
+    // The program's own icon at the size the notification area wants. Test builds carry
+    // no resources: they get the pill drawn below.
+    // SAFETY: resource 1 of this module; a successful load is destroyed with the app.
+    let own = unsafe {
+        LoadImageW(
+            GetModuleHandleW(null_mut()),
+            std::ptr::without_provenance(1),
+            IMAGE_ICON,
+            GetSystemMetrics(SM_CXSMICON),
+            GetSystemMetrics(SM_CYSMICON),
+            LR_DEFAULTCOLOR,
+        )
+    };
+    if !own.is_null() {
+        return Ok(own as HICON);
+    }
     // SAFETY: 32x32 monochrome mask and BGRA pixels live through CreateIcon, which copies them.
     unsafe {
         let mask = [0u8; 128];
@@ -1668,11 +1684,7 @@ pub fn run() -> io::Result<()> {
     // SAFETY: entry point owns all windows/hooks on this thread. Cleanup precedes return.
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let mutex = CreateMutexW(
-            std::ptr::null(),
-            0,
-            w!("Local\\DynamicIsland.Native.Prototype"),
-        );
+        let mutex = CreateMutexW(std::ptr::null(), 0, w!("Local\\Galet.Native"));
         let mutex_error = GetLastError();
         diagnostic(&format!("mutex={mutex:?} last_error={mutex_error}"));
         if mutex.is_null() {
@@ -1703,7 +1715,7 @@ pub fn run() -> io::Result<()> {
         let hwnd = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST,
             CLASS,
-            w!("Dynamic Island — ouvrir ou replier"),
+            w!("Galet — ouvrir ou replier"),
             WS_POPUP,
             0,
             0,
@@ -1723,6 +1735,7 @@ pub fn run() -> io::Result<()> {
         WINDOW.store(hwnd as isize, Ordering::Relaxed);
         diagnostic(&format!("window={hwnd:?}"));
         // Isolated sessions (tests, benches) are never greeted.
+        settings_window::adopt_former_autostart();
         let first_run = settings_window::autostart_allowed()
             && preferences::path().is_ok_and(|path| !path.exists());
         let result = match App::new(hwnd) {
@@ -1796,12 +1809,12 @@ pub fn run() -> io::Result<()> {
     }
 }
 
-const WELCOME: &str = "Dynamic Island est lancée, en haut au centre de l’écran.\n\n\
+const WELCOME: &str = "Galet est lancé, en haut au centre de l’écran.\n\n\
 • L’ouvrir : posez la souris dessus sans bouger, environ une seconde.\n\
-• Fermée, elle laisse passer vos clics vers la fenêtre située derrière.\n\
-• Menu, réglages et Quitter : clic droit sur son icône près de l’horloge \
-(elle peut être rangée derrière la flèche ^).\n\
-• La lancer avec Windows : Réglages › Général.";
+• Fermé, il laisse passer vos clics vers la fenêtre située derrière.\n\
+• Menu, réglages et Quitter : clic droit sur son icône près de l’horloge. \
+Si vous ne la voyez pas, elle est derrière la flèche ^.\n\
+• Le lancer avec Windows : Réglages › Général.";
 
 /// Once, on the very first launch. On its own thread: the island stays usable meanwhile.
 fn welcome() {
@@ -1814,7 +1827,7 @@ fn welcome() {
                 MessageBoxW(
                     null_mut(),
                     text.as_ptr(),
-                    w!("Bienvenue dans Dynamic Island"),
+                    w!("Bienvenue dans Galet"),
                     MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND,
                 );
             }
@@ -1828,7 +1841,7 @@ pub fn show_error(message: &str) {
         MessageBoxW(
             null_mut(),
             text.as_ptr(),
-            w!("Dynamic Island — erreur"),
+            w!("Galet — erreur"),
             MB_OK | MB_ICONERROR,
         );
     }
@@ -1869,7 +1882,7 @@ mod keyboard_tests {
         // Only our hidden test HWND and temporary tray icon. No broadcast or Explorer restart.
         unsafe {
             let instance = GetModuleHandleW(null_mut());
-            let class = w!("DynamicIsland.Test.TrayRecovery");
+            let class = w!("Galet.Test.TrayRecovery");
             let descriptor = WNDCLASSW {
                 lpfnWndProc: Some(window_proc),
                 hInstance: instance,
@@ -1996,7 +2009,7 @@ mod keyboard_tests {
         // input injection, tray icon or user-window activation. Exercise the real wndproc.
         unsafe {
             let instance = GetModuleHandleW(null_mut());
-            let class = w!("DynamicIsland.Test.KeyboardFocus");
+            let class = w!("Galet.Test.KeyboardFocus");
             let descriptor = WNDCLASSW {
                 lpfnWndProc: Some(window_proc),
                 hInstance: instance,

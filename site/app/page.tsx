@@ -2,9 +2,9 @@ import Desktop from '../components/Desktop';
 import {asset, route} from '../components/asset';
 
 /** Version of the files that scripts/package.ps1 copies into public/downloads. */
-const VERSION = '0.1.0';
-const SETUP = `downloads/DynamicIsland-${VERSION}-installation.exe`;
-const ZIP = `downloads/DynamicIsland-${VERSION}-windows-x64.zip`;
+const VERSION = '0.2.0';
+const SETUP = `downloads/Galet-${VERSION}-installation.exe`;
+const ZIP = `downloads/Galet-${VERSION}-windows-x64.zip`;
 
 const FEATURES = [
   {image: 'media', colour: 'pink', name: 'Multimédia', title: 'Votre musique, sans changer de fenêtre.', text: 'Pochette, titre, avance et commandes du lecteur que Windows expose. Choisissez la source quand il y en a plusieurs.'},
@@ -19,7 +19,7 @@ export default function Home() {
   return (
     <main id="main">
       <section className="hero">
-        <p className="eyebrow">Pour Windows 11</p>
+        <p className="eyebrow">Galet pour Windows 11</p>
         <h1>Votre Windows,<br/>d’un coup d’œil.</h1>
         <p className="lead">Une encoche discrète en haut de l’écran pour la musique, les minuteurs et vos fichiers. Elle se fait oublier, et laisse passer vos clics.</p>
         <p className="hero-links">
@@ -106,8 +106,9 @@ export default function Home() {
       </section>
 
       <section id="telecharger" className="wrap section closing">
-        <h2>Installez-la.</h2>
-        <p className="lead">Windows 11, 64 bits. Gratuite pour un usage non commercial, sans compte et sans droits administrateur.</p>
+        <img className="logo" src={asset('galet.svg')} alt="Logo Galet" width={88} height={88}/>
+        <h2>Installez Galet.</h2>
+        <p className="lead">Windows 11, 64 bits. Gratuit pour un usage non commercial, sans compte et sans droits administrateur.</p>
         <p className="hero-links">
           <a className="pill solid big" href={asset(SETUP)} download>Télécharger pour Windows</a>
           <a className="more" href={asset(ZIP)} download>Version ZIP, sans installation</a>
@@ -116,7 +117,7 @@ export default function Home() {
         <ol className="steps">
           <li><strong>Ouvrez le fichier</strong><span>Le programme n’est pas signé : Windows peut afficher « Windows a protégé votre ordinateur ».</span></li>
           <li><strong>Confirmez</strong><span>« Informations complémentaires », puis « Exécuter quand même », si le fichier vient bien de cette page.</span></li>
-          <li><strong>C’est prêt</strong><span>Un message de bienvenue explique comment l’ouvrir, et la quitter.</span></li>
+          <li><strong>C’est prêt</strong><span>Un message de bienvenue explique comment l’ouvrir, et le quitter.</span></li>
         </ol>
         <p className="fine">Si le « Contrôle intelligent des applications » de Windows est activé, il bloque les programmes non signés, sans exception possible pour une seule application.</p>
         <p className="hero-links"><a className="more" href={route('/histoire/')}>Suivre le journal du projet</a></p>

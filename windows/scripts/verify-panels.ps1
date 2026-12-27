@@ -3,7 +3,7 @@
 # no global setting. It opens the island on the desktop and shows one timer notification.
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$exe = Join-Path $root 'target/release/dynamic-island.exe'
+$exe = Join-Path $root 'target/release/galet.exe'
 if (Get-Process | Where-Object { $_.Path -like "$root\*" }) { throw 'Project process already active' }
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
@@ -49,7 +49,7 @@ function WriteSettings([string]$page, [int]$minutes, [int]$zoom, [switch]$Protec
 }
 function Start-Island {
   $script:p = Start-Process $exe -WindowStyle Hidden -PassThru
-  for ($i = 0; $i -lt 50; $i++) { $script:h = [PanelChecks]::Own('DynamicIsland.Native.Prototype', $p.Id); if ($h -ne [IntPtr]::Zero) { break }; Start-Sleep -Milliseconds 100 }
+  for ($i = 0; $i -lt 50; $i++) { $script:h = [PanelChecks]::Own('Galet.Native', $p.Id); if ($h -ne [IntPtr]::Zero) { break }; Start-Sleep -Milliseconds 100 }
   if ($h -eq [IntPtr]::Zero) { throw 'Prototype HWND missing' }
   Start-Sleep -Milliseconds 800
 }
@@ -112,11 +112,11 @@ try {
 
   # The first opening fills per-process Windows caches: measure from the second one.
   Command 20; Start-Sleep -Seconds 1
-  $warm = [PanelChecks]::Own('DynamicIsland.Settings', $p.Id)
+  $warm = [PanelChecks]::Own('Galet.Settings', $p.Id)
   if ($warm -ne [IntPtr]::Zero) { [PanelChecks]::Send($warm, 0x10); Start-Sleep -Milliseconds 700 }
   $before = Resources
   Command 20; Start-Sleep -Seconds 1
-  $settings = [PanelChecks]::Own('DynamicIsland.Settings', $p.Id)
+  $settings = [PanelChecks]::Own('Galet.Settings', $p.Id)
   Check 'Settings window opens' ($settings -ne [IntPtr]::Zero -and [PanelChecks]::IsWindowVisible($settings))
   if ($settings -ne [IntPtr]::Zero) {
     Save-Window 'settings.png'
@@ -133,7 +133,7 @@ try {
     Press 401
     Check 'The window stays open while applying' ([PanelChecks]::IsWindowVisible($settings))
     [PanelChecks]::Send($settings, 0x10); Start-Sleep -Milliseconds 700
-    Check 'Settings window closes' ([PanelChecks]::Own('DynamicIsland.Settings', $p.Id) -eq [IntPtr]::Zero)
+    Check 'Settings window closes' ([PanelChecks]::Own('Galet.Settings', $p.Id) -eq [IntPtr]::Zero)
   }
   $after = Resources
   Check 'Settings window releases its objects' ($after.Gdi -le $before.Gdi + 2 -and $after.User -le $before.User + 2) "$($before.Gdi)/$($before.User) -> $($after.Gdi)/$($after.User)"
@@ -189,7 +189,7 @@ try {
 }
 finally {
   if ($p -and -not $p.HasExited) {
-    $owned = [PanelChecks]::Own('DynamicIsland.Native.Prototype', $p.Id)
+    $owned = [PanelChecks]::Own('Galet.Native', $p.Id)
     if ($owned -ne [IntPtr]::Zero) { [PanelChecks]::Send($owned, 0x10); if (-not $p.WaitForExit(5000)) { Write-Warning 'Normal shutdown timed out' } }
   }
   @{Checks = $checks; Sha256 = (Get-FileHash $exe).Hash; Note = 'Own HWND messages only; no physical-input certification.' } |

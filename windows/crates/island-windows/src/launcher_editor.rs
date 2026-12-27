@@ -93,10 +93,14 @@ fn create(parent: HWND, entry: Option<&Entry>, visible: bool) -> io::Result<()> 
     // SAFETY: all child controls and graphics resources live until WM_NCDESTROY on this thread.
     unsafe {
         let instance = GetModuleHandleW(null_mut());
-        let class = w!("DynamicIsland.ShortcutEditor");
+        let class = w!("Galet.ShortcutEditor");
         let wc = WNDCLASSW {
             lpfnWndProc: Some(proc),
             hInstance: instance,
+            hIcon: LoadIconW(
+                GetModuleHandleW(std::ptr::null()),
+                std::ptr::without_provenance(1),
+            ),
             lpszClassName: class,
             hCursor: LoadCursorW(null_mut(), IDC_ARROW),
             ..Default::default()
@@ -107,7 +111,7 @@ fn create(parent: HWND, entry: Option<&Entry>, visible: bool) -> io::Result<()> 
         let hwnd = CreateWindowExW(
             WS_EX_CONTROLPARENT,
             class,
-            w!("Dynamic Island — Raccourci"),
+            w!("Galet — Raccourci"),
             WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
             CW_USEDEFAULT,
             CW_USEDEFAULT,

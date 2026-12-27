@@ -3,7 +3,7 @@
 # report with no movement is injected to wake the island. Do not touch the mouse during the run.
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$exe = Join-Path $root 'target/release/dynamic-island.exe'
+$exe = Join-Path $root 'target/release/galet.exe'
 if (Get-Process | Where-Object { $_.Path -like "$root\*" }) { throw 'Project process already active' }
 Add-Type -TypeDefinition @'
 using System;
@@ -61,7 +61,7 @@ function WriteSettings([string[]]$extra) {
 }
 function Start-Island {
   $script:p = Start-Process $exe -WindowStyle Hidden -PassThru
-  for ($i = 0; $i -lt 50; $i++) { $script:h = [ThroughChecks]::Own('DynamicIsland.Native.Prototype', $p.Id); if ($h -ne [IntPtr]::Zero) { break }; Start-Sleep -Milliseconds 100 }
+  for ($i = 0; $i -lt 50; $i++) { $script:h = [ThroughChecks]::Own('Galet.Native', $p.Id); if ($h -ne [IntPtr]::Zero) { break }; Start-Sleep -Milliseconds 100 }
   if ($h -eq [IntPtr]::Zero) { throw 'Prototype HWND missing' }
   Start-Sleep -Milliseconds 1000
 }
@@ -107,7 +107,7 @@ try {
 }
 finally {
   if ($p -and -not $p.HasExited) {
-    $owned = [ThroughChecks]::Own('DynamicIsland.Native.Prototype', $p.Id)
+    $owned = [ThroughChecks]::Own('Galet.Native', $p.Id)
     if ($owned -ne [IntPtr]::Zero) { [ThroughChecks]::Send($owned, 0x10); if (-not $p.WaitForExit(5000)) { Write-Warning 'Normal shutdown timed out' } }
   }
   @{Checks = $checks; Sha256 = (Get-FileHash $exe).Hash; Note = 'One zero-movement mouse report injected; no click, pointer not moved.' } |

@@ -11,7 +11,7 @@ fn main() {
     // SAFETY: only queries our own prototype window and posts its standard close message.
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let hwnd = FindWindowW(w!("DynamicIsland.Native.Prototype"), std::ptr::null());
+        let hwnd = FindWindowW(w!("Galet.Native"), std::ptr::null());
         println!(
             "monitors={} window_dpi={} primary={}x{}",
             GetSystemMetrics(SM_CMONITORS),
@@ -43,7 +43,7 @@ fn main() {
                 info.rcWork.left, info.rcWork.top, info.rcWork.right, info.rcWork.bottom
             );
         }
-        let reservation = FindWindowW(w!("DynamicIsland.WorkspaceReservation"), std::ptr::null());
+        let reservation = FindWindowW(w!("Galet.WorkspaceReservation"), std::ptr::null());
         if !reservation.is_null() {
             GetWindowRect(reservation, &mut r);
             println!(

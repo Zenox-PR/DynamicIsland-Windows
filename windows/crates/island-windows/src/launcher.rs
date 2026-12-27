@@ -360,7 +360,7 @@ mod tests {
             id: 1,
             name: "Test".into(),
             kind: Kind::Application,
-            target: r"C:\DynamicIslandMissingTest\missing.exe".into(),
+            target: r"C:\GaletMissingTest\missing.exe".into(),
             favorite: false,
         };
         assert!(resolve(&e).is_err());

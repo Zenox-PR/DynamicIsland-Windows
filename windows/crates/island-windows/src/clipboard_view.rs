@@ -226,7 +226,7 @@ impl App {
                 w!(
                     "Activer l'historique du presse-papiers ?\n\nLes textes que vous copierez seront gardés en mémoire pendant 30 minutes au plus (12 éléments). Rien n'est écrit sur le disque ni envoyé sur Internet. Tout est effacé quand vous désactivez le module ou quittez.\n\nLes contenus marqués comme protégés et les secrets reconnaissables sont ignorés, mais cette détection ne peut pas être parfaite : un mot de passe ordinaire peut être conservé."
                 ),
-                w!("Dynamic Island — presse-papiers"),
+                w!("Galet — presse-papiers"),
                 MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_TOPMOST | MB_SETFOREGROUND,
             ) == IDYES
         }

@@ -7,7 +7,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$expectedExe = Join-Path $projectRoot 'target\release\dynamic-island.exe'
+$expectedExe = Join-Path $projectRoot 'target\release\galet.exe'
 $prototypeProcess = Get-Process -Id $PrototypeId
 if ($prototypeProcess.Path -ne $expectedExe) { throw 'PID does not belong to this project Release executable.' }
 $outputDirectory = Join-Path $projectRoot ('artifacts\validation-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
@@ -30,7 +30,7 @@ public static class IslandResourceCounters {
     [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
     public static int[] WindowState(int expectedProcess) {
-        var window=FindWindow("DynamicIsland.Native.Prototype",null);
+        var window=FindWindow("Galet.Native",null);
         uint process; GetWindowThreadProcessId(window,out process);
         if(window==IntPtr.Zero || process!=expectedProcess) return new int[9];
         var old=SetThreadDpiAwarenessContext(new IntPtr(-4));

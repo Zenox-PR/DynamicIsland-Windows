@@ -2,7 +2,7 @@
 param([int]$MeasureSeconds=60)
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$exe=Join-Path $root 'target/release/dynamic-island.exe'
+$exe=Join-Path $root 'target/release/galet.exe'
 $fixtureExe=Join-Path $root 'target/release/examples/launcher_fixture.exe'
 if(Get-Process | Where-Object {$_.Path -like "$root\*"}){throw 'Project process already active'}
 Add-Type -TypeDefinition @'
@@ -42,13 +42,13 @@ $env:ISLAND_LAUNCH_FIXTURE_LOG=Join-Path $dir 'launch.txt'
 $n=[Environment]::NewLine
 [IO.File]::WriteAllText($env:ISLAND_SETTINGS_PATH,(@('version=1','monitor=','x=500000','y=180000','hotkey=none') -join $n)+$n)
 function Hex([string]$s){[Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes($s)).ToLowerInvariant()}
-[IO.File]::WriteAllText($env:ISLAND_SHORTCUTS_PATH,(@('version=1',"1|exe|0|$(Hex 'Test local')|$(Hex $fixtureExe)","2|exe|0|$(Hex 'Application absente')|$(Hex 'C:\DynamicIslandMissingTest\absent.exe')") -join $n)+$n)
+[IO.File]::WriteAllText($env:ISLAND_SHORTCUTS_PATH,(@('version=1',"1|exe|0|$(Hex 'Test local')|$(Hex $fixtureExe)","2|exe|0|$(Hex 'Application absente')|$(Hex 'C:\GaletMissingTest\absent.exe')") -join $n)+$n)
 $checks=[Collections.Generic.List[object]]::new();$samples=[Collections.Generic.List[object]]::new()
 function Pause {Start-Sleep -Milliseconds 350}
 function Check($name,$valid,$detail=''){$checks.Add([pscustomobject]@{Test=$name;Passed=[bool]$valid;Detail=$detail});Write-Output "$name : $valid"}
 function Command([int]$id){[LaunchChecks]::Send($h,0x111,$id);Pause}
 function Click([int]$x,[int]$y){$scale=[LaunchChecks]::GetDpiForWindow($h)/96.0;$xy=([int]($y*$scale) -shl 16) -bor [int]($x*$scale);[LaunchChecks]::Send($h,0x201,0,$xy);[LaunchChecks]::Send($h,0x202,0,$xy);Pause}
-function Editor { [LaunchChecks]::Own('DynamicIsland.ShortcutEditor',$p.Id) }
+function Editor { [LaunchChecks]::Own('Galet.ShortcutEditor',$p.Id) }
 function Resources {$p.Refresh();return @{Gdi=[LaunchChecks]::GetGuiResources($p.Handle,0);User=[LaunchChecks]::GetGuiResources($p.Handle,1);Handles=$p.HandleCount}}
 function Collect($mode,$width,$height) {
  Write-Output "START MEASUREMENT $mode ($MeasureSeconds seconds)";Start-Sleep -Seconds 3
@@ -68,7 +68,7 @@ function Collect($mode,$width,$height) {
 $p=$null
 try {
  $p=Start-Process $exe -WindowStyle Hidden -PassThru
- for($i=0;$i -lt 50;$i++){$h=[LaunchChecks]::Own('DynamicIsland.Native.Prototype',$p.Id);if($h -ne [IntPtr]::Zero){break};Start-Sleep -Milliseconds 100}
+ for($i=0;$i -lt 50;$i++){$h=[LaunchChecks]::Own('Galet.Native',$p.Id);if($h -ne [IntPtr]::Zero){break};Start-Sleep -Milliseconds 100}
  if($h -eq [IntPtr]::Zero){throw 'Prototype HWND missing'}
  Command 16;Start-Sleep -Seconds 1
  Check 'Launcher page stored in v5' ((Get-Content $env:ISLAND_SETTINGS_PATH -Raw) -match 'active_page=launcher')
@@ -108,12 +108,12 @@ try {
  Command 17;Command 16
  Command 2;Check 'Normal shutdown' ($p.WaitForExit(5000))
  $p=Start-Process $exe -WindowStyle Hidden -PassThru
- for($i=0;$i -lt 50;$i++){$h=[LaunchChecks]::Own('DynamicIsland.Native.Prototype',$p.Id);if($h -ne [IntPtr]::Zero){break};Start-Sleep -Milliseconds 100}
+ for($i=0;$i -lt 50;$i++){$h=[LaunchChecks]::Own('Galet.Native',$p.Id);if($h -ne [IntPtr]::Zero){break};Start-Sleep -Milliseconds 100}
  Start-Sleep -Seconds 1
  Check 'Catalog survives restart without auto-execution' ((Get-Content $env:ISLAND_SHORTCUTS_PATH -Raw) -match (Hex 'Projet de test') -and @(Get-Content $env:ISLAND_LAUNCH_FIXTURE_LOG|Where-Object {$_ -eq 'started-visible'}).Count -eq 1)
  Command 2;Check 'Restarted prototype shuts down normally' ($p.WaitForExit(5000))
 } finally {
- if($p -and -not $p.HasExited){$owned=[LaunchChecks]::Own('DynamicIsland.Native.Prototype',$p.Id);if($owned -ne [IntPtr]::Zero){[LaunchChecks]::Send($owned,0x10);if(-not $p.WaitForExit(5000)){Write-Warning 'Normal shutdown timed out'}}}
+ if($p -and -not $p.HasExited){$owned=[LaunchChecks]::Own('Galet.Native',$p.Id);if($owned -ne [IntPtr]::Zero){[LaunchChecks]::Send($owned,0x10);if(-not $p.WaitForExit(5000)){Write-Warning 'Normal shutdown timed out'}}}
  $samples|Export-Csv (Join-Path $dir 'samples.csv') -NoTypeInformation
  @{Checks=$checks;Before=$before;After=$after;Sha256=(Get-FileHash $exe).Hash;Note='Own HWND messages and own fixture only; no physical-input certification or third-party launch.'}|ConvertTo-Json -Depth 6|Set-Content (Join-Path $dir 'report.json')
  Write-Output "Evidence: $dir"
